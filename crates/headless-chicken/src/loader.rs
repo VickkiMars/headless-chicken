@@ -92,6 +92,47 @@ pub(crate) fn render_urls(doc: &Document) -> Vec<Url> {
         .collect()
 }
 
+/// The page as HTML for the renderer, with what it does not draw itself
+/// spelled out: placeholders become gray values, and filters that do
+/// nothing (left behind by finished animations) go, as they clip text.
+pub(crate) fn render_html(doc: &Document) -> String {
+    let find = |css: &str| doc.query(doc.document_id(), css, false).unwrap_or_default();
+    let fields: Vec<_> = find("input[placeholder],textarea[placeholder]")
+        .into_iter()
+        .filter(|&id| match doc.tag_name(id) {
+            Some("input") => doc.attribute(id, "value").unwrap_or("").is_empty(),
+            _ => doc.text_content(id).is_empty(),
+        })
+        .collect();
+    let filtered = find("[style*='blur(0px)']");
+    if fields.is_empty() && filtered.is_empty() {
+        return doc.to_html();
+    }
+    let mut copy = doc.clone();
+    for id in filtered {
+        let style = doc.attribute(id, "style").unwrap_or("");
+        copy.set_attribute(
+            id,
+            "style",
+            &style.replace("filter: blur(0px)", "filter: none"),
+        );
+    }
+    for id in fields {
+        let text = doc.attribute(id, "placeholder").unwrap_or("");
+        let style = doc.attribute(id, "style").unwrap_or("");
+        copy.set_attribute(id, "style", &format!("{style};color:#757575"));
+        if doc.tag_name(id) == Some("input") {
+            copy.set_attribute(id, "value", text);
+            if doc.attribute(id, "type") == Some("password") {
+                copy.set_attribute(id, "type", "text");
+            }
+        } else {
+            copy.set_text_content(id, text);
+        }
+    }
+    copy.to_html()
+}
+
 /// Loads page subresources from the JavaScript thread by blocking on the
 /// shared async fetcher.
 pub(crate) struct NetLoader {
@@ -189,6 +230,19 @@ impl headless_chicken_render::ResourceFetcher for BatchFetcher {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn placeholders_and_finished_filters_are_drawn_like_a_browser_would() {
+        let doc = Document::parse(
+            "<input placeholder=Name><input placeholder=X value=typed>\
+             <textarea placeholder=Msg></textarea><b style='filter: blur(0px)'>g</b>",
+            None,
+        );
+        let html = render_html(&doc);
+        assert!(html.contains(r#"value="Name""#) && html.contains(r#"value="typed""#));
+        assert!(html.contains(">Msg</textarea>") && html.contains("filter: none"));
+        assert!(!doc.to_html().contains("#757575"), "the page is untouched");
+    }
 
     #[test]
     fn render_urls_cover_styles_fonts_and_images() {

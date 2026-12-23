@@ -539,7 +539,10 @@ impl Driver {
             Step::Screenshot { render, .. } => {
                 let (html, base) = {
                     let page = self.page()?;
-                    (page.js.document().to_html(), page.url.clone())
+                    (
+                        crate::loader::render_html(&page.js.document()),
+                        page.url.clone(),
+                    )
                 };
                 let fetcher = BatchFetcher {
                     preloads: std::sync::Mutex::new(Preloads::new(

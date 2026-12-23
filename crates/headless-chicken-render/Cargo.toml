@@ -19,6 +19,7 @@ bytes.workspace = true
 parley = { version = "0.13.0", default-features = false, features = ["std"] }
 png = "0.18"
 serde.workspace = true
+stylo = "0.24.0"
 thiserror.workspace = true
 url.workspace = true
 

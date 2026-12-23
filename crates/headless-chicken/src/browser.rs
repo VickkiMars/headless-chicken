@@ -394,7 +394,7 @@ impl Browser {
         // The key hashes the exact post-JavaScript HTML and final URL, so any
         // change to markup, inline styles or stylesheet links is a miss.
         // (Visible text alone is not enough: CSS changes alter pixels.)
-        let html = page.content.document.to_html();
+        let html = crate::loader::render_html(&page.content.document);
         let cache_key = if self.inner.screenshots.enabled() {
             let mut digest = blake3::Hasher::new();
             digest.update(page.final_url.as_str().as_bytes());

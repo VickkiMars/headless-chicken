@@ -185,3 +185,38 @@ fn probe_render_stages() {
         );
     }
 }
+
+#[test]
+fn z_indexed_content_stays_inside_its_clip() {
+    let html = r#"<style>
+      body { margin: 0 } div { height: 20px }
+      .clip { overflow: hidden; width: 50px; display: flex }
+      .wide { flex: none; width: 200px; background: rgb(255, 0, 0); z-index: 1 }
+    </style>
+    <div class="clip"><div class="wide"></div></div>
+    <div class="clip"><div class="wide" style="position: absolute"></div></div>"#;
+    let options = RenderOptions {
+        width: 100,
+        height: 40,
+        ..Default::default()
+    };
+    let shot = screenshot(html, None, &Offline, &options).unwrap();
+    let (w, _, rgb) = decode(&shot.png);
+    assert_eq!(pixel(&rgb, w, 25, 10), [255, 0, 0]);
+    assert_eq!(pixel(&rgb, w, 75, 10), [255, 255, 255], "clipped");
+    assert_eq!(pixel(&rgb, w, 75, 30), [255, 0, 0], "not its container");
+}
+
+#[test]
+fn svg_icons_inherit_modern_colors() {
+    let html = r#"<style>body { margin: 0; color: oklch(62.796% .25768 29.234) }</style>
+      <svg width="20" height="20" viewBox="0 0 20 20"><path fill="currentColor" d="M0 0h20v20H0z"/></svg>"#;
+    let options = RenderOptions {
+        width: 40,
+        height: 40,
+        ..Default::default()
+    };
+    let shot = screenshot(html, None, &Offline, &options).unwrap();
+    let (w, _, rgb) = decode(&shot.png);
+    assert_eq!(pixel(&rgb, w, 10, 10), [255, 0, 0]);
+}

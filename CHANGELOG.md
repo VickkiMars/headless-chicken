@@ -83,6 +83,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 - Next.js pages stopped before React started, silently.
+- SVG icons using `currentColor` vanished when the text color was `oklch()`
+  or `lab()`, as on every Tailwind 4 site.
+- `z-index` content was drawn outside an `overflow: hidden` parent.
+- Input and textarea placeholders are drawn in screenshots.
 - `xmlns` attributes were serialized as `:xmlns`.
 - Classic scripts run in sloppy mode, as in browsers.
 - Screenshot cache keyed by the full post-JavaScript HTML instead of the

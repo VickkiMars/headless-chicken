@@ -14,6 +14,8 @@
 //! platform's font frameworks out of the process until rendering is
 //! actually used, so plain page loads keep their fast startup.
 
+mod clips;
+mod colors;
 mod fonts;
 
 use std::sync::{Arc, Mutex};
@@ -163,6 +165,7 @@ pub fn screenshot(
 
     let started = Instant::now();
     let provider = Arc::new(QueueProvider::default());
+    let html = &*colors::plain_style_blocks(html);
     let mut doc = HtmlDocument::from_html(
         html,
         DocumentConfig {
@@ -199,6 +202,10 @@ pub fn screenshot(
             match result {
                 Ok(body) => {
                     loaded += 1;
+                    let body = match std::str::from_utf8(&body).map(colors::plain_colors) {
+                        Ok(std::borrow::Cow::Owned(css)) => css.into_bytes(),
+                        _ => body,
+                    };
                     handler.bytes(request.url.to_string(), bytes::Bytes::from(body));
                 }
                 Err(err) => {
@@ -219,6 +226,7 @@ pub fn screenshot(
 
     let layout_started = Instant::now();
     doc.resolve(0.0);
+    clips::contain_escapes(&mut doc);
     let (width, height) = if options.full_page {
         let root = doc.root_element();
         let css_height = root

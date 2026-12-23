@@ -1078,6 +1078,7 @@ dependencies = [
  "parley",
  "png",
  "serde",
+ "stylo",
  "thiserror",
  "url",
 ]
