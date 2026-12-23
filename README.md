@@ -10,6 +10,9 @@ Starts in milliseconds · runs hundreds of pages in one process · remembers pag
 ![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)
 ![Status: early](https://img.shields.io/badge/status-early-orange)
 
+<a href="https://pxxl.app"><img src="docs/images/pxxl.png" alt="Pxxl logo" width="44" height="44"></a><br>
+**Running on [Pxxl](https://pxxl.app)**
+
 </div>
 
 Headless Chicken is a headless browser written in Rust for AI agents, scraping and
@@ -224,7 +227,7 @@ println!("{} {}", clicked.ok, clicked.url);
 
 ```bash
 make serve      # terminal 1: the API on 127.0.0.1:7070
-make frontend   # terminal 2: http://localhost:5173
+make frontend   # terminal 2: http://localhost:5173 (demo: /demo.html)
 ```
 
 ## Roadmap

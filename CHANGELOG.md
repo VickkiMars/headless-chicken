@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Landing page for the frontend (`/`): a scroll-driven rooster head, chicken
+  sounds with a mute button, copyable commands and interactive benchmark
+  charts. The API demo moved to `/demo.html`.
 - ES module scripts: `<script type="module">` (inline and external), static
   `import` and dynamic `import()`, loaded through the page's loader and
   counted against its load limit. `nomodule` scripts are now skipped, and
