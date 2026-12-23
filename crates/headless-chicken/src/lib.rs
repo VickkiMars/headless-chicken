@@ -77,6 +77,7 @@ impl Error {
             Self::InvalidUrl { .. } => "invalid_url",
             Self::Dom(DomError::InvalidSelector { .. }) => "invalid_selector",
             Self::Fetch(FetchError::UnsupportedScheme(_)) => "unsupported_scheme",
+            Self::Fetch(FetchError::PrivateAddress) => "private_address",
             Self::Fetch(FetchError::Timeout) => "timeout",
             Self::Fetch(FetchError::TooLarge { .. }) => "too_large",
             Self::Fetch(FetchError::NotADocument(_)) => "not_a_document",

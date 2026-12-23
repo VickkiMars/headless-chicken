@@ -12,6 +12,7 @@
 
 mod cache;
 mod cookies;
+mod guard;
 
 pub use cookies::{CookieJar, MAX_COOKIE_BYTES, MAX_COOKIES};
 
@@ -29,6 +30,7 @@ use http_body_util::{BodyExt, Full};
 use hyper_rustls::HttpsConnector;
 use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
+use hyper_util::client::legacy::connect::dns::GaiResolver;
 use hyper_util::rt::TokioExecutor;
 use url::Url;
 
@@ -55,6 +57,10 @@ pub struct FetchConfig {
     pub max_redirects: usize,
     /// In-memory HTTP cache budget in bytes; 0 disables caching.
     pub cache_bytes: usize,
+    /// Refuse to connect to private, loopback, link-local and other
+    /// non-public addresses, by name, by number or through a redirect. For
+    /// servers that open URLs for people outside the network.
+    pub block_private: bool,
 }
 
 impl Default for FetchConfig {
@@ -66,6 +72,7 @@ impl Default for FetchConfig {
             max_body_bytes: 10 * 1024 * 1024,
             max_redirects: 10,
             cache_bytes: 32 * 1024 * 1024,
+            block_private: false,
         }
     }
 }
@@ -76,6 +83,10 @@ pub enum FetchError {
     /// Only `http` and `https` URLs can be fetched.
     #[error("unsupported URL scheme `{0}` (only http and https are allowed)")]
     UnsupportedScheme(String),
+    /// The address is not on the public internet and
+    /// [`FetchConfig::block_private`] is set.
+    #[error("this address is on a private network, which is off limits here")]
+    PrivateAddress,
     /// The request did not finish within the configured timeout.
     #[error("request timed out")]
     Timeout,
@@ -155,7 +166,7 @@ impl RawResponse {
 /// A reusable, connection-pooling HTTP client. Cheap to clone.
 #[derive(Clone)]
 pub struct Fetcher {
-    client: Client<HttpsConnector<HttpConnector>, Full<Bytes>>,
+    client: Client<HttpsConnector<HttpConnector<guard::Resolver>>, Full<Bytes>>,
     user_agent: HeaderValue,
     config: Arc<FetchConfig>,
     cache: Option<Arc<cache::HttpCache>>,
@@ -183,7 +194,10 @@ fn tls_config() -> Result<rustls::ClientConfig, FetchError> {
 impl Fetcher {
     /// Builds a fetcher with the given limits.
     pub fn new(config: &FetchConfig) -> Result<Self, FetchError> {
-        let mut http = HttpConnector::new();
+        let mut http = HttpConnector::new_with_resolver(guard::Resolver {
+            system: GaiResolver::new(),
+            block_private: config.block_private,
+        });
         http.enforce_http(false);
         http.set_nodelay(true);
         http.set_connect_timeout(Some(config.connect_timeout));
@@ -361,6 +375,9 @@ impl Fetcher {
             if !matches!(current.scheme(), "http" | "https") {
                 return Err(FetchError::UnsupportedScheme(current.scheme().to_owned()));
             }
+            if self.config.block_private && guard::names_private_address(&current) {
+                return Err(FetchError::PrivateAddress);
+            }
             let mut builder = match &form {
                 // An explicit length: over HTTP/2 some servers read an
                 // empty body without one.
@@ -410,11 +427,13 @@ impl Fetcher {
                 .header(ACCEPT_ENCODING, "gzip, deflate, br")
                 .body(Full::new(form.clone().unwrap_or_default()))
                 .map_err(|e| FetchError::Http(e.to_string()))?;
-            let response = self
-                .client
-                .request(request)
-                .await
-                .map_err(|e| FetchError::Http(error_chain(&e)))?;
+            let response = self.client.request(request).await.map_err(|e| {
+                if guard::was_blocked(&e) {
+                    FetchError::PrivateAddress
+                } else {
+                    FetchError::Http(error_chain(&e))
+                }
+            })?;
             let status = response.status();
             if let Some(jar) = navigation.jar {
                 for value in response.headers().get_all(SET_COOKIE) {
@@ -608,6 +627,29 @@ mod tests {
 
     fn fetcher() -> Fetcher {
         Fetcher::new(&FetchConfig::default()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn private_addresses_are_refused_by_name_and_by_number() {
+        let server = FixtureServer::start().await;
+        let port = server.url("/").port().unwrap();
+        let guarded = Fetcher::new(&FetchConfig {
+            block_private: true,
+            ..Default::default()
+        })
+        .unwrap();
+        for host in [
+            "127.0.0.1",
+            "localhost",
+            "2130706433",
+            "0x7f.1",
+            "[::ffff:127.0.0.1]",
+        ] {
+            let url = Url::parse(&format!("http://{host}:{port}/article")).unwrap();
+            let err = guarded.get(&url).await.unwrap_err();
+            assert!(matches!(err, FetchError::PrivateAddress), "{host}: {err}");
+        }
+        assert!(fetcher().get(&server.url("/article")).await.is_ok());
     }
 
     #[tokio::test]

@@ -1060,6 +1060,7 @@ dependencies = [
  "rustls",
  "thiserror",
  "tokio",
+ "tower-service",
  "url",
  "webpki-roots",
 ]

@@ -261,6 +261,7 @@ impl From<Error> for ApiError {
             Error::InvalidUrl { .. }
             | Error::Dom(_)
             | Error::Fetch(FetchError::UnsupportedScheme(_)) => StatusCode::BAD_REQUEST,
+            Error::Fetch(FetchError::PrivateAddress) => StatusCode::FORBIDDEN,
             Error::Fetch(FetchError::Timeout) => StatusCode::GATEWAY_TIMEOUT,
             Error::Render(headless_chicken::RenderError::InvalidSize { .. }) => {
                 StatusCode::BAD_REQUEST
@@ -844,6 +845,25 @@ mod tests {
         let many = json!({ "urls": vec!["nope"; 7] });
         let huge = send("/v1/batch", "10.0.0.3", many).await;
         assert_eq!(huge.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    }
+
+    /// Every way in must refuse: the page itself, and what it loads.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn private_addresses_are_refused_on_every_endpoint() {
+        let server = FixtureServer::start().await;
+        let mut config = BrowserConfig::default();
+        config.fetch.block_private = true;
+        let app = router(Browser::new(config).unwrap());
+        let url = server.url("/article");
+        for path in ["/v1/open", "/v1/screenshot", "/v1/stream"] {
+            let (status, body) = call(&app, "POST", path, json!({ "url": url.as_str() })).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{path}");
+            assert_eq!(body["error"]["code"], "private_address", "{path}");
+        }
+        let (_, body) = call(&app, "POST", "/v1/batch", json!({ "urls": [url.as_str()] })).await;
+        assert_eq!(body["results"][0]["error"]["code"], "private_address");
+        let (_, body) = call(&app, "POST", "/v1/sessions", json!({ "url": url.as_str() })).await;
+        assert_eq!(body["step"]["error"]["code"], "private_address");
     }
 
     #[tokio::test]

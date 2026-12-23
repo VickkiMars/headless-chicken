@@ -219,6 +219,10 @@ struct NetArgs {
     /// Disable the HTTP, page and screenshot caches.
     #[arg(long)]
     no_cache: bool,
+    /// Refuse addresses that are not on the public internet (localhost, the
+    /// local network, cloud metadata). Use it when others choose the URLs.
+    #[arg(long)]
+    block_private: bool,
 }
 
 impl From<ExtractArgs> for Extract {
@@ -239,6 +243,7 @@ impl From<ExtractArgs> for Extract {
 fn browser(net: &NetArgs, concurrency: usize, long_lived: bool) -> Result<Browser> {
     let mut fetch = FetchConfig {
         timeout: Duration::from_secs(net.timeout),
+        block_private: net.block_private,
         ..Default::default()
     };
     if let Some(ua) = &net.user_agent {

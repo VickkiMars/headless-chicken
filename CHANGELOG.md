@@ -10,6 +10,8 @@ All notable changes to this project are documented here. The format follows
 - Live view: `Browser::stream`, `headless-chicken stream` and
   `POST /v1/stream` keep a page running in real time and send a PNG every
   tick (`multipart/x-mixed-replace` over HTTP).
+- `--block-private` (`FetchConfig::block_private`): refuse addresses that are
+  not on the public internet, checked at connection time.
 - `headless-chicken serve --rate-limit N`: a request budget per client address,
   with `Retry-After` and `x-ratelimit-*` headers.
 - Web APIs that React, Next.js and Motion pages rely on: streams,

@@ -3,6 +3,7 @@
 use std::time::{Duration, Instant};
 
 use headless_chicken_js::{Wait, WaitUntil};
+use headless_chicken_net::FetchError;
 use headless_chicken_render::RenderOptions;
 use serde::{Deserialize, Serialize};
 
@@ -154,6 +155,7 @@ fn check(result: StepResult) -> Result<StepResult, Error> {
                 url: result.url,
                 reason: message,
             },
+            "private_address" => Error::Fetch(FetchError::PrivateAddress),
             _ => Error::Session(message),
         }),
     }
