@@ -38,6 +38,16 @@
 .sound .waves, .sound[data-on="true"] .cross, .sound[data-on="true"] span { display: none; }
 .sound[data-on="true"] .waves { display: inline; }
 .sound[data-on="true"] { padding: 0 11px; }
+/* Rings spread out and fade until the sound is on or the button was used. */
+.sound:not([data-on="true"], [data-used="true"])::before, .sound:not([data-on="true"], [data-used="true"])::after {
+  content: ""; position: absolute; inset: -1px; border-radius: 99px; padding: 3px; pointer-events: none;
+  background: linear-gradient(100deg, #ffb347, #e8293f 55%, #ff7a9c);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  will-change: transform, opacity; animation: ring 2.6s ease-out infinite;
+}
+.sound:not([data-on="true"], [data-used="true"])::after { animation-delay: 1.3s; animation-fill-mode: backwards; }
+@keyframes ring { from { transform: none; opacity: .9; } to { transform: scale(1.32, 2); opacity: 0; } }
 
 .hero { height: 480vh; position: relative; }
 .sky {
@@ -190,4 +200,5 @@ footer .pxxl:hover { background: #3a2c26; }
   html { scroll-behavior: auto; }
   .clouds, .scroll-cue i, .hello del::after, .hello ins { animation: none; }
   .track i { transition: none; }
+  .sound::before, .sound::after { display: none; }
 }
