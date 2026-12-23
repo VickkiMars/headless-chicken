@@ -1091,6 +1091,7 @@ dependencies = [
  "base64",
  "headless-chicken",
  "headless-chicken-testkit",
+ "http-body-util",
  "serde",
  "serde_json",
  "tokio",
@@ -1179,6 +1180,7 @@ dependencies = [
  "http",
  "http-body",
  "pin-project-lite",
+ "tokio",
 ]
 
 [[package]]

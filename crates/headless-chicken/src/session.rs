@@ -340,6 +340,7 @@ impl Session {
                     jar: CookieJar::new(),
                     page: None,
                     history: Vec::new(),
+                    last_shot: None,
                 };
                 while let Some(job) = queue.blocking_recv() {
                     let result = driver.run(job.step);
@@ -383,6 +384,13 @@ struct Driver {
     jar: CookieJar,
     page: Option<Live>,
     history: Vec<Url>,
+    /// The last screenshot and a hash of the HTML it shows, so a page that
+    /// has not changed is not drawn again.
+    last_shot: Option<(
+        blake3::Hash,
+        RenderOptions,
+        headless_chicken_render::Screenshot,
+    )>,
 }
 
 /// What a step produced besides success.
@@ -391,6 +399,21 @@ struct Outcome {
     status: Option<u16>,
     navigated: bool,
     result: StepResult,
+}
+
+fn screenshot_outcome(shot: &headless_chicken_render::Screenshot) -> Outcome {
+    Outcome {
+        result: StepResult {
+            screenshot: Some(ShotInfo {
+                width: shot.width,
+                height: shot.height,
+                bytes: shot.png.len(),
+            }),
+            png: Some(shot.png.clone()),
+            ..Default::default()
+        },
+        ..Default::default()
+    }
 }
 
 impl Driver {
@@ -544,6 +567,17 @@ impl Driver {
                         page.url.clone(),
                     )
                 };
+                let mut hash = blake3::Hasher::new();
+                hash.update(base.as_str().as_bytes());
+                hash.update(html.as_bytes());
+                let hash = hash.finalize();
+                if let Some((_, _, shot)) = self
+                    .last_shot
+                    .as_ref()
+                    .filter(|(h, r, _)| *h == hash && *r == render)
+                {
+                    return Ok(screenshot_outcome(shot));
+                }
                 let fetcher = BatchFetcher {
                     preloads: std::sync::Mutex::new(Preloads::new(
                         self.browser.inner.fetcher.clone(),
@@ -557,18 +591,10 @@ impl Driver {
                 let shot =
                     headless_chicken_render::screenshot(&html, Some(&base), &fetcher, &render)
                         .map_err(Error::from)?;
-                Ok(Outcome {
-                    result: StepResult {
-                        screenshot: Some(ShotInfo {
-                            width: shot.width,
-                            height: shot.height,
-                            bytes: shot.png.len(),
-                        }),
-                        png: Some(shot.png),
-                        ..Default::default()
-                    },
-                    ..Default::default()
-                })
+                let outcome = screenshot_outcome(&shot);
+                // A missing file may load next time, so don't settle for it.
+                self.last_shot = (shot.resources_failed == 0).then_some((hash, render, shot));
+                Ok(outcome)
             }
             Step::Back => {
                 let previous = self

@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Live view: `Browser::stream`, `headless-chicken stream` and
+  `POST /v1/stream` keep a page running in real time and send a PNG every
+  tick (`multipart/x-mixed-replace` over HTTP).
 - Web APIs that React, Next.js and Motion pages rely on: streams,
   `MessageChannel`, `Blob`, `File`, Web Animations, `AbortSignal.timeout`
   and `any`, live `attributes`, `compareDocumentPosition`, SVG namespaces,

@@ -8,6 +8,7 @@
 //! | POST   | `/v1/plans`            | Store a plan for a page signature     |
 //! | GET    | `/v1/plans/{structure}`| Read a stored plan                    |
 //! | POST   | `/v1/screenshot`       | Render a page to PNG                  |
+//! | POST   | `/v1/stream`           | Watch a page live, a PNG every tick   |
 //! | POST   | `/v1/run`              | Open a page and run steps on it       |
 //! | POST   | `/v1/sessions`         | Start a live session (optionally open a URL) |
 //! | POST   | `/v1/sessions/{id}/steps` | Run one step in a session          |
@@ -28,24 +29,30 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use axum::body::Bytes;
 use axum::extract::{FromRef, Path, State};
 use axum::http::StatusCode;
+use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use base64::Engine;
 use headless_chicken::{
     Browser, Error, Extract, FetchError, PageReport, ScreenshotOptions, Session, Signature, Step,
-    StepResult, Wait,
+    StepResult, StreamOptions, Wait,
 };
+use http_body_util::channel::Channel;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use tokio::sync::Semaphore;
 
 /// Largest number of URLs accepted by one `/v1/batch` request.
 pub const MAX_BATCH: usize = 1000;
 
 /// Most live sessions at once.
 pub const MAX_SESSIONS: usize = 16;
+/// Most live views at once.
+pub const MAX_STREAMS: usize = 8;
 /// Sessions unused for this long are ended.
 pub const SESSION_IDLE: Duration = Duration::from_secs(600);
 
@@ -53,6 +60,7 @@ pub const SESSION_IDLE: Duration = Duration::from_secs(600);
 struct AppState {
     browser: Browser,
     sessions: Arc<Sessions>,
+    streams: Arc<Semaphore>,
 }
 
 impl FromRef<AppState> for Browser {
@@ -126,6 +134,7 @@ pub fn router(browser: Browser) -> Router {
     let state = AppState {
         browser,
         sessions: Arc::default(),
+        streams: Arc::new(Semaphore::new(MAX_STREAMS)),
     };
     Router::new()
         .route("/health", get(health))
@@ -134,6 +143,7 @@ pub fn router(browser: Browser) -> Router {
         .route("/v1/plans", post(store_plan))
         .route("/v1/plans/{structure}", get(load_plan))
         .route("/v1/screenshot", post(screenshot))
+        .route("/v1/stream", post(stream))
         .route("/v1/run", post(run))
         .route("/v1/sessions", post(start_session))
         .route("/v1/sessions/{id}/steps", post(session_step))
@@ -331,6 +341,67 @@ async fn screenshot(
             .insert("x-headless-chicken-screenshot", value);
     }
     Ok(response)
+}
+
+/// Request body for `/v1/stream`.
+#[derive(Debug, Deserialize)]
+pub struct StreamRequest {
+    /// URL to watch.
+    pub url: String,
+    /// Interval, duration, size and scale.
+    #[serde(flatten)]
+    pub options: StreamOptions,
+}
+
+/// Responds with `multipart/x-mixed-replace`: one PNG per tick, described
+/// by an `x-headless-chicken-frame` part header. Ends after `duration_ms`,
+/// or when the client goes away.
+///
+/// A `POST` like the rest of the API, although browsers could show a `GET`
+/// in an `<img>`: then so could any website, making this server open pages.
+async fn stream(
+    State(state): State<AppState>,
+    Json(req): Json<StreamRequest>,
+) -> Result<Response, ApiError> {
+    let permit = Arc::clone(&state.streams)
+        .try_acquire_owned()
+        .map_err(|_| ApiError {
+            status: StatusCode::TOO_MANY_REQUESTS,
+            body: ApiErrorBody {
+                code: "too_many_streams",
+                message: format!("at most {MAX_STREAMS} streams; end one first"),
+            },
+        })?;
+    let mut frames = state.browser.stream(&req.url, &req.options).await?;
+    let (mut sender, body) = Channel::<Bytes, std::convert::Infallible>::new(1);
+    tokio::spawn(async move {
+        let _permit = permit;
+        while let Some(Ok(frame)) = frames.next().await {
+            let info = serde_json::to_string(&frame).unwrap_or_default();
+            // Header values are ASCII; titles may not be.
+            let info: String = info
+                .chars()
+                .map(|c| if c.is_ascii() { c } else { '?' })
+                .collect();
+            let mut part = format!(
+                "--frame\r\ncontent-type: image/png\r\ncontent-length: {}\r\nx-headless-chicken-frame: {info}\r\n\r\n",
+                frame.png.len()
+            )
+            .into_bytes();
+            part.extend_from_slice(&frame.png);
+            part.extend_from_slice(b"\r\n");
+            if sender.send_data(part.into()).await.is_err() {
+                return; // The client went away.
+            }
+        }
+        // Nothing to do if the client left before the end.
+        let _ = sender.send_data(Bytes::from_static(b"--frame--\r\n")).await;
+    });
+    let headers = [
+        (CONTENT_TYPE, "multipart/x-mixed-replace; boundary=frame"),
+        (CACHE_CONTROL, "no-store"),
+    ];
+    Ok((headers, axum::body::Body::new(body)).into_response())
 }
 
 /// Request body for `/v1/run`.
@@ -654,6 +725,38 @@ mod tests {
         assert_eq!(meta["width"], 300);
         let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         assert_eq!(&bytes[1..4], b"PNG");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn stream_sends_png_parts_and_ends() {
+        let server = FixtureServer::start().await;
+        let request = |body: serde_json::Value| {
+            Request::builder()
+                .method("POST")
+                .uri("/v1/stream")
+                .header("content-type", "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap()
+        };
+        let app = app();
+        let response = app
+            .clone()
+            .oneshot(request(json!({
+                "url": server.url("/ticker").as_str(), "interval_ms": 200, "duration_ms": 900,
+                "width": 200, "height": 100,
+            })))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let count = |needle: &[u8]| bytes.windows(needle.len()).filter(|w| *w == needle).count();
+        assert!(count(b"--frame\r\n") >= 2);
+        assert_eq!(count(b"--frame\r\n"), count(b"\x89PNG"));
+        assert!(bytes.ends_with(b"--frame--\r\n"));
+
+        let bad = json!({ "url": server.url("/ticker").as_str(), "interval_ms": 1 });
+        let response = app.oneshot(request(bad)).await.unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]

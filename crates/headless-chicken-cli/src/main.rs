@@ -9,8 +9,8 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use headless_chicken::{
-    Browser, BrowserConfig, Extract, FetchConfig, RenderOptions, ScreenshotOptions, Step, Wait,
-    WaitUntil,
+    Browser, BrowserConfig, Extract, FetchConfig, RenderOptions, ScreenshotOptions, Step,
+    StreamOptions, Wait, WaitUntil,
 };
 
 // mimalloc: faster multi-threaded allocation and lower fragmentation than
@@ -79,6 +79,30 @@ enum Command {
         no_js: bool,
         #[command(flatten)]
         wait: WaitArgs,
+        #[command(flatten)]
+        net: NetArgs,
+    },
+    /// Watch a page live: keep it running and save a PNG each time it changes.
+    ///
+    /// Prints one line of JSON per frame.
+    Stream {
+        /// URL to watch.
+        url: String,
+        /// Seconds between frames.
+        #[arg(short, long, default_value_t = 1.0)]
+        interval: f64,
+        /// Seconds to watch for.
+        #[arg(short, long, default_value_t = 60.0)]
+        duration: f64,
+        /// Directory for the frames.
+        #[arg(short, long, default_value = "frames")]
+        out_dir: std::path::PathBuf,
+        /// Viewport width in CSS pixels.
+        #[arg(long, default_value_t = 1280)]
+        width: u32,
+        /// Viewport height in CSS pixels.
+        #[arg(long, default_value_t = 800)]
+        height: u32,
         #[command(flatten)]
         net: NetArgs,
     },
@@ -336,6 +360,46 @@ fn main() -> Result<()> {
                 &serde_json::json!({ "output": output, "screenshot": shot }),
             )?;
             writeln!(out)?;
+        }
+        Command::Stream {
+            url,
+            interval,
+            duration,
+            out_dir,
+            width,
+            height,
+            net,
+        } => {
+            let rt = tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()?;
+            let browser = browser(&net, 1, false)?;
+            let options = StreamOptions {
+                interval_ms: (interval * 1000.0) as u64,
+                duration_ms: (duration * 1000.0) as u64,
+                render: RenderOptions {
+                    width,
+                    height,
+                    ..Default::default()
+                },
+            };
+            rt.block_on(async {
+                let mut stream = browser.stream(&url, &options).await?;
+                std::fs::create_dir_all(&out_dir)
+                    .with_context(|| format!("creating {}", out_dir.display()))?;
+                while let Some(frame) = stream.next().await {
+                    let frame = frame?;
+                    let mut json = serde_json::to_value(&frame)?;
+                    if frame.changed {
+                        let path = out_dir.join(format!("frame-{:04}.png", frame.number));
+                        std::fs::write(&path, &frame.png)
+                            .with_context(|| format!("writing {}", path.display()))?;
+                        json["path"] = serde_json::json!(path);
+                    }
+                    writeln!(io::stdout(), "{json}")?;
+                }
+                anyhow::Ok(())
+            })?;
         }
         Command::Run {
             url,

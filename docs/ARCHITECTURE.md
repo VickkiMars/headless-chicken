@@ -106,6 +106,10 @@ through `Fetcher::navigate`, which posts forms, sends `Referer`/`Origin` and
 keeps cookies in the session's `CookieJar`. Navigations bypass the shared
 HTTP cache because their responses may be personal.
 
+`Browser::stream` is a session whose virtual clock advances by one interval
+per real interval, with a screenshot after each. A page that has not changed
+reuses the last picture, and a slow page gets fewer frames, not a backlog.
+
 `headless-chicken run`, `POST /v1/run`, the `/v1/sessions` endpoints and the MCP server
 (`headless-chicken mcp`) are thin layers over `Session`.
 

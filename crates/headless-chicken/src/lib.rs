@@ -24,6 +24,7 @@ mod page_cache;
 mod report;
 mod screenshot_cache;
 mod session;
+mod stream;
 
 pub use browser::{Browser, BrowserConfig, Page};
 pub use headless_chicken_render::{RenderError, RenderOptions};
@@ -34,6 +35,7 @@ pub use session::{
     MAX_HOPS, MAX_SNAPSHOT_ELEMENTS, MAX_STEPS, RunReport, Session, ShotInfo, SnapshotElement,
     Step, StepError, StepResult,
 };
+pub use stream::{Frame, PageStream, StreamOptions};
 
 pub use headless_chicken_dom::{Document, DomError, ElementData, Link, NodeId, Visit};
 pub use headless_chicken_js::{ConsoleLine, JsConfig, JsReport, Wait, WaitUntil};
