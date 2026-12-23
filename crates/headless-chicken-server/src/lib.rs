@@ -23,6 +23,8 @@
 //! not be exposed to untrusted networks. It binds to localhost by default and
 //! deliberately sends no CORS headers.
 
+mod limit;
+
 use std::collections::HashMap;
 use std::hash::{BuildHasher, Hasher};
 use std::net::SocketAddr;
@@ -32,10 +34,10 @@ use std::time::{Duration, Instant};
 use axum::body::Bytes;
 use axum::extract::{FromRef, Path, State};
 use axum::http::StatusCode;
-use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
+use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, RETRY_AFTER};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
 use base64::Engine;
 use headless_chicken::{
     Browser, Error, Extract, FetchError, PageReport, ScreenshotOptions, Session, Signature, Step,
@@ -45,6 +47,9 @@ use http_body_util::channel::Channel;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::sync::Semaphore;
+
+pub use limit::ServerOptions;
+use limit::{ClientAddr, Limiter};
 
 /// Largest number of URLs accepted by one `/v1/batch` request.
 pub const MAX_BATCH: usize = 1000;
@@ -61,6 +66,7 @@ struct AppState {
     browser: Browser,
     sessions: Arc<Sessions>,
     streams: Arc<Semaphore>,
+    limiter: Arc<Limiter>,
 }
 
 impl FromRef<AppState> for Browser {
@@ -85,6 +91,7 @@ impl Sessions {
         let mut map = self.map();
         if map.len() >= MAX_SESSIONS {
             return Err(ApiError {
+                retry_after: None,
                 status: StatusCode::TOO_MANY_REQUESTS,
                 body: ApiErrorBody {
                     code: "too_many_sessions",
@@ -121,6 +128,7 @@ fn session_id() -> String {
 
 fn session_not_found() -> ApiError {
     ApiError {
+        retry_after: None,
         status: StatusCode::NOT_FOUND,
         body: ApiErrorBody {
             code: "session_not_found",
@@ -129,15 +137,22 @@ fn session_not_found() -> ApiError {
     }
 }
 
-/// Builds the API router around a browser.
+/// Builds the API router around a browser, without a rate limit.
 pub fn router(browser: Browser) -> Router {
+    router_with(browser, ServerOptions::default())
+}
+
+/// Builds the API router with server settings. Rate limits tell clients
+/// apart by address, so serve it with connection info, as [`serve`] does.
+pub fn router_with(browser: Browser, options: ServerOptions) -> Router {
+    let limiter = Arc::new(Limiter::new(options));
     let state = AppState {
         browser,
         sessions: Arc::default(),
         streams: Arc::new(Semaphore::new(MAX_STREAMS)),
+        limiter: Arc::clone(&limiter),
     };
     Router::new()
-        .route("/health", get(health))
         .route("/v1/open", post(open))
         .route("/v1/batch", post(batch))
         .route("/v1/plans", post(store_plan))
@@ -148,14 +163,25 @@ pub fn router(browser: Browser) -> Router {
         .route("/v1/sessions", post(start_session))
         .route("/v1/sessions/{id}/steps", post(session_step))
         .route("/v1/sessions/{id}", delete(end_session))
+        .layer(axum::middleware::from_fn_with_state(limiter, limit::count))
+        .route("/health", get(health))
         .with_state(state)
 }
 
 /// Serves the API until the process is stopped.
-pub async fn serve(addr: SocketAddr, browser: Browser) -> std::io::Result<()> {
+pub async fn serve(
+    addr: SocketAddr,
+    browser: Browser,
+    options: ServerOptions,
+) -> std::io::Result<()> {
     let listener = tokio::net::TcpListener::bind(addr).await?;
     tracing::info!(addr = %listener.local_addr()?, "headless-chicken API listening");
-    axum::serve(listener, router(browser)).await
+    let app = router_with(browser, options);
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await
 }
 
 /// Request body for `/v1/open`.
@@ -223,6 +249,8 @@ pub struct ApiErrorBody {
 }
 
 struct ApiError {
+    /// Seconds until the request may succeed, for `Retry-After`.
+    retry_after: Option<u64>,
     status: StatusCode,
     body: ApiErrorBody,
 }
@@ -243,6 +271,7 @@ impl From<Error> for ApiError {
             Error::Session(_) => StatusCode::INTERNAL_SERVER_ERROR,
         };
         Self {
+            retry_after: None,
             status,
             body: ApiErrorBody {
                 code: err.code(),
@@ -254,7 +283,11 @@ impl From<Error> for ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        (self.status, Json(json!({ "error": self.body }))).into_response()
+        let mut response = (self.status, Json(json!({ "error": self.body }))).into_response();
+        if let Some(seconds) = self.retry_after {
+            response.headers_mut().insert(RETRY_AFTER, seconds.into());
+        }
+        response
     }
 }
 
@@ -270,11 +303,13 @@ async fn open(
 }
 
 async fn batch(
-    State(browser): State<Browser>,
+    State(state): State<AppState>,
+    Extension(client): Extension<ClientAddr>,
     Json(req): Json<BatchRequest>,
 ) -> Result<Json<BatchResponse>, ApiError> {
     if req.urls.len() > MAX_BATCH {
         return Err(ApiError {
+            retry_after: None,
             status: StatusCode::PAYLOAD_TOO_LARGE,
             body: ApiErrorBody {
                 code: "batch_too_large",
@@ -282,9 +317,12 @@ async fn batch(
             },
         });
     }
+    // The request itself already counted as one.
+    let extra = req.urls.len().saturating_sub(1);
+    state.limiter.charge(client, 1, extra)?;
     let started = Instant::now();
     let urls = req.urls.clone();
-    let reports = browser.report_many(req.urls, req.extract).await;
+    let reports = state.browser.report_many(req.urls, req.extract).await;
 
     let results: Vec<BatchItem> = urls
         .into_iter()
@@ -361,21 +399,24 @@ pub struct StreamRequest {
 /// in an `<img>`: then so could any website, making this server open pages.
 async fn stream(
     State(state): State<AppState>,
+    Extension(client): Extension<ClientAddr>,
     Json(req): Json<StreamRequest>,
 ) -> Result<Response, ApiError> {
     let permit = Arc::clone(&state.streams)
         .try_acquire_owned()
         .map_err(|_| ApiError {
+            retry_after: None,
             status: StatusCode::TOO_MANY_REQUESTS,
             body: ApiErrorBody {
                 code: "too_many_streams",
                 message: format!("at most {MAX_STREAMS} streams; end one first"),
             },
         })?;
+    let slot = state.limiter.start_stream(client)?;
     let mut frames = state.browser.stream(&req.url, &req.options).await?;
     let (mut sender, body) = Channel::<Bytes, std::convert::Infallible>::new(1);
     tokio::spawn(async move {
-        let _permit = permit;
+        let _held = (permit, slot);
         while let Some(Ok(frame)) = frames.next().await {
             let info = serde_json::to_string(&frame).unwrap_or_default();
             // Header values are ASCII; titles may not be.
@@ -506,6 +547,7 @@ async fn load_plan(
     Path(structure): Path<String>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     browser.plans().get(&structure).map(Json).ok_or(ApiError {
+        retry_after: None,
         status: StatusCode::NOT_FOUND,
         body: ApiErrorBody {
             code: "plan_not_found",
@@ -757,6 +799,51 @@ mod tests {
         let bad = json!({ "url": server.url("/ticker").as_str(), "interval_ms": 1 });
         let response = app.oneshot(request(bad)).await.unwrap();
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn clients_over_the_rate_limit_are_told_when_to_retry() {
+        let options = ServerOptions {
+            rate_limit: Some(6),
+            trust_proxy: true,
+        };
+        let app = router_with(Browser::new(BrowserConfig::default()).unwrap(), options);
+        let send = async |uri: &str, from: &str, body: serde_json::Value| {
+            let request = Request::builder()
+                .method(if uri == "/health" { "GET" } else { "POST" })
+                .uri(uri)
+                .header("content-type", "application/json")
+                .header("x-forwarded-for", from)
+                .body(Body::from(body.to_string()))
+                .unwrap();
+            app.clone().oneshot(request).await.unwrap()
+        };
+        let bad = || json!({ "url": "nope" });
+        let four = json!({ "urls": ["nope", "nope", "nope", "nope"] });
+        let first = send("/v1/batch", "9.9.9.9, 10.0.0.1", four).await;
+        assert_eq!(first.status(), StatusCode::OK);
+        assert_eq!(first.headers()["x-ratelimit-remaining"], "2");
+        for _ in 0..2 {
+            let response = send("/v1/open", "10.0.0.1", bad()).await;
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        }
+        // The client cannot escape by making up earlier hops.
+        let refused = send("/v1/open", "8.8.8.8, 10.0.0.1", bad()).await;
+        assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
+        let wait: u64 = refused.headers()["retry-after"]
+            .to_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!((1..=10).contains(&wait), "{wait}");
+
+        let other = send("/v1/open", "10.0.0.2", bad()).await;
+        assert_eq!(other.status(), StatusCode::BAD_REQUEST);
+        let health = send("/health", "10.0.0.1", json!(null)).await;
+        assert_eq!(health.status(), StatusCode::OK);
+        let many = json!({ "urls": vec!["nope"; 7] });
+        let huge = send("/v1/batch", "10.0.0.3", many).await;
+        assert_eq!(huge.status(), StatusCode::PAYLOAD_TOO_LARGE);
     }
 
     #[tokio::test]

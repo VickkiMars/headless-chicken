@@ -193,6 +193,10 @@ curl -s localhost:7070/v1/open -H 'content-type: application/json' \
 | POST | `/v1/sessions/{id}/steps` | One step → its result |
 | DELETE | `/v1/sessions/{id}` | End a session |
 
+`headless-chicken serve --rate-limit 30` allows each client address 30 requests a
+minute (a batch counts once per URL, a live view as five) and answers `429` with
+`Retry-After` past that. Add `--trust-proxy` behind a reverse proxy.
+
 `/v1/open`, `/v1/batch` and `/v1/screenshot` also take `wait_for`,
 `wait_until` (`load` or `idle`) and `wait_ms`.
 

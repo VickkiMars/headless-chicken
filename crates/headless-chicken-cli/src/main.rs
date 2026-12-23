@@ -145,6 +145,14 @@ enum Command {
         /// Maximum pages in flight at once.
         #[arg(short = 'j', long, default_value_t = 64)]
         concurrency: usize,
+        /// Requests each client address may make per minute (default: no
+        /// limit). A batch counts once per URL, a live view as five.
+        #[arg(long, value_name = "N")]
+        rate_limit: Option<u32>,
+        /// Tell clients apart by the last X-Forwarded-For entry. Only when
+        /// the server is reachable solely through a proxy that sets it.
+        #[arg(long)]
+        trust_proxy: bool,
     },
 }
 
@@ -465,6 +473,8 @@ fn main() -> Result<()> {
             addr,
             net,
             concurrency,
+            rate_limit,
+            trust_proxy,
         } => {
             let rt = tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
@@ -472,6 +482,10 @@ fn main() -> Result<()> {
             rt.block_on(headless_chicken_server::serve(
                 addr,
                 browser(&net, concurrency, true)?,
+                headless_chicken_server::ServerOptions {
+                    rate_limit,
+                    trust_proxy,
+                },
             ))
             .with_context(|| format!("serving on {addr}"))?;
         }

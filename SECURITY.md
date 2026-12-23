@@ -25,6 +25,9 @@ server-side fetcher:
   expose it, put it behind authentication and an egress firewall, otherwise
   anyone who can reach it can make requests from your network (SSRF),
   including to cloud metadata endpoints and internal services.
+- `--rate-limit N` caps requests per client address and minute. Behind a
+  proxy add `--trust-proxy`, or every visitor shares one budget. It limits
+  load only: it does not stop requests to internal addresses.
 - The API intentionally sends **no CORS headers**, so web pages you visit
   cannot drive a local Headless Chicken server from your browser. Do not add a
   permissive CORS layer.
