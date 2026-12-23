@@ -305,6 +305,22 @@
     isEqualNode(other) {
       return !!other && this.nodeType === other.nodeType && this.outerHTML === other.outerHTML;
     }
+    compareDocumentPosition(other) {
+      if (other === this) return 0;
+      const path = (h) => {
+        const out = [];
+        for (; h; h = F.parent(h)) out.unshift(h);
+        return out;
+      };
+      const [a, b] = [path(this.__h), path(handle(other))];
+      if (a[0] !== b[0]) return 1 | 32 | (a[0] < b[0] ? 4 : 2);
+      let i = 0;
+      while (i < a.length && a[i] === b[i]) i++;
+      if (i === a.length) return 16 | 4; // `other` is inside this node
+      if (i === b.length) return 8 | 2;
+      const siblings = F.children(a[i - 1]);
+      return siblings.indexOf(a[i]) < siblings.indexOf(b[i]) ? 4 : 2;
+    }
     isSameNode(other) {
       return this === other;
     }
@@ -315,7 +331,7 @@
     }
     normalize() {}
   }
-  for (const [k, v] of Object.entries({ ELEMENT_NODE: 1, TEXT_NODE: 3, COMMENT_NODE: 8, DOCUMENT_NODE: 9, DOCUMENT_FRAGMENT_NODE: 11 })) {
+  for (const [k, v] of Object.entries({ ELEMENT_NODE: 1, TEXT_NODE: 3, COMMENT_NODE: 8, DOCUMENT_NODE: 9, DOCUMENT_FRAGMENT_NODE: 11, DOCUMENT_POSITION_DISCONNECTED: 1, DOCUMENT_POSITION_PRECEDING: 2, DOCUMENT_POSITION_FOLLOWING: 4, DOCUMENT_POSITION_CONTAINS: 8, DOCUMENT_POSITION_CONTAINED_BY: 16 })) {
     Node[k] = v;
     Node.prototype[k] = v;
   }
@@ -509,11 +525,59 @@
       },
     );
   }
+  const attrNode = (el, name) => ({
+    name,
+    localName: name,
+    nodeName: name,
+    nodeType: 2,
+    specified: true,
+    namespaceURI: null,
+    ownerElement: el,
+    get value() {
+      return el.getAttribute(name) ?? "";
+    },
+    set value(v) {
+      el.setAttribute(name, v);
+    },
+    get nodeValue() {
+      return this.value;
+    },
+  });
+  // Live, like `NamedNodeMap`: frameworks remove attributes until it is empty.
+  function attributeMap(el) {
+    const at = (i) => {
+      const name = el.getAttributeNames()[i];
+      return name === undefined ? undefined : attrNode(el, name);
+    };
+    const api = {
+      item: (i) => at(i) ?? null,
+      getNamedItem: (n) => el.getAttributeNode(n),
+      setNamedItem: (a) => el.setAttributeNode(a),
+      removeNamedItem: (n) => el.removeAttribute(n),
+      *[Symbol.iterator]() {
+        for (const name of el.getAttributeNames()) yield attrNode(el, name);
+      },
+    };
+    return new Proxy(api, {
+      get(t, k) {
+        if (k === "length") return el.getAttributeNames().length;
+        if (typeof k === "string" && /^\d+$/.test(k)) return at(Number(k));
+        return k in t ? t[k] : typeof k === "string" ? (el.getAttributeNode(k) ?? undefined) : undefined;
+      },
+      has: (t, k) => k in t || k === "length" || (typeof k === "string" && (/^\d+$/.test(k) ? Number(k) < el.getAttributeNames().length : el.hasAttribute(k))),
+    });
+  }
   function cached(el, key, make) {
     let c = attrCache.get(el);
     if (!c) attrCache.set(el, (c = {}));
     return c[key] ?? (c[key] = make(el));
   }
+
+  const HTML_NS = "http://www.w3.org/1999/xhtml";
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  const MATH_NS = "http://www.w3.org/1998/Math/MathML";
+  // Only for elements made by `createElementNS`; parsed ones are looked up.
+  const namespaces = new WeakMap();
 
   class Element extends Node {
     get nodeName() {
@@ -526,7 +590,11 @@
       return F.tag(this.__h) ?? "";
     }
     get namespaceURI() {
-      return "http://www.w3.org/1999/xhtml";
+      const made = namespaces.get(this);
+      if (made) return made;
+      const tag = this.localName;
+      if (tag === "math") return MATH_NS;
+      return tag === "svg" || (tag !== "foreignobject" && this.parentElement?.closest("svg,foreignobject")?.localName === "svg") ? SVG_NS : HTML_NS;
     }
     get id() {
       return this.getAttribute("id") ?? "";
@@ -550,7 +618,24 @@
       return cached(this, "dataset", dataset);
     }
     get attributes() {
-      return this.getAttributeNames().map((name) => ({ name, value: this.getAttribute(name), nodeName: name, nodeValue: this.getAttribute(name) }));
+      return cached(this, "attributes", attributeMap);
+    }
+    getAttributeNode(n) {
+      return this.hasAttribute(n) ? attrNode(this, String(n).toLowerCase()) : null;
+    }
+    setAttributeNode(attr) {
+      this.setAttribute(attr.name, attr.value);
+      return null;
+    }
+    removeAttributeNode(attr) {
+      this.removeAttribute(attr.name);
+      return attr;
+    }
+    removeAttributeNS(_, n) {
+      this.removeAttribute(n);
+    }
+    hasAttributeNS(_, n) {
+      return this.hasAttribute(n);
     }
     getAttribute(n) {
       return F.attr(this.__h, String(n)) ?? null;
@@ -686,8 +771,12 @@
     }
     get offsetWidth() { return 0; }
     get offsetHeight() { return 0; }
-    get clientWidth() { return 0; }
-    get clientHeight() { return 0; }
+    // The root element's client size is the viewport's.
+    get clientWidth() { return this.localName === "html" ? window.innerWidth : 0; }
+    get clientHeight() { return this.localName === "html" ? window.innerHeight : 0; }
+    get offsetTop() { return 0; }
+    get offsetLeft() { return 0; }
+    get offsetParent() { return this.isConnected ? document.body : null; }
     get scrollWidth() { return 0; }
     get scrollHeight() { return 0; }
     scrollIntoView() {}
@@ -707,11 +796,16 @@
       const root = document.createElement("div");
       return root;
     }
-    animate() {
-      return { finished: Promise.resolve(), cancel() {}, play() {}, pause() {} };
+    animate(frames, options) {
+      return new (chunk("webapis").Animation)(this, frames, options);
+    }
+    getAnimations() {
+      return [];
     }
   }
   mixin(Element, ParentNodeMixin);
+  // Plain writable values: without layout nothing scrolls by itself.
+  Object.assign(Element.prototype, { scrollTop: 0, scrollLeft: 0, clientTop: 0, clientLeft: 0 });
 
   class HTMLElement extends Element {
     get hidden() {
@@ -832,6 +926,15 @@
     get defaultValue() {
       return this.getAttribute("value") ?? "";
     }
+    set defaultValue(v) {
+      this.setAttribute("value", v);
+    }
+    get defaultChecked() {
+      return this.hasAttribute("checked");
+    }
+    set defaultChecked(v) {
+      this.toggleAttribute("checked", !!v);
+    }
     get checked() {
       const c = attrCache.get(this)?.checked;
       return c === undefined ? this.hasAttribute("checked") : c;
@@ -853,6 +956,12 @@
     get value() {
       return values.has(this) ? values.get(this) : this.textContent;
     }
+    get defaultValue() {
+      return this.textContent;
+    }
+    set defaultValue(v) {
+      this.textContent = v;
+    }
     set value(v) {
       values.set(this, String(v));
       touch(this);
@@ -872,6 +981,12 @@
     }
     get text() {
       return this.textContent;
+    }
+    get defaultSelected() {
+      return this.selected;
+    }
+    set defaultSelected(v) {
+      this.selected = v;
     }
     get selected() {
       return this.hasAttribute("selected");
@@ -965,7 +1080,11 @@
     load() {}
   }
 
-  class SVGElement extends Element {}
+  class SVGElement extends Element {
+    get ownerSVGElement() {
+      return this.parentElement?.closest("svg") ?? null;
+    }
+  }
   class SVGSVGElement extends SVGElement {}
   class MathMLElement extends Element {}
 
@@ -1041,6 +1160,9 @@
     get currentScript() {
       return currentScript;
     }
+    get scrollingElement() {
+      return this.documentElement;
+    }
     get activeElement() {
       return activeElement ?? this.body;
     }
@@ -1106,8 +1228,13 @@
     createElement(tag) {
       return wrap(F.create(String(tag)));
     }
-    createElementNS(_, tag) {
-      return this.createElement(tag);
+    createElementNS(ns, tag) {
+      const el = this.createElement(tag);
+      if (ns && ns !== HTML_NS) namespaces.set(el, ns);
+      return el;
+    }
+    get timeline() {
+      return { currentTime: performance.now() };
     }
     createTextNode(text) {
       return wrap(F.createText(String(text)));
@@ -1333,7 +1460,8 @@
       }
     }
     if (!best) return 0;
-    if (best.due > horizon) return 2;
+    // A negative horizon runs only what is due already.
+    if (best.due > (horizon < 0 ? vnow : horizon)) return 2;
     vnow = Math.max(vnow, best.due);
     if (best.every) {
       best.due = vnow + best.every;
@@ -1383,7 +1511,7 @@
   class Headers {
     constructor(init) {
       this._h = new Map();
-      if (init) for (const [k, v] of init instanceof Headers ? init._h : Object.entries(init)) this._h.set(k.toLowerCase(), String(v));
+      if (init) for (const [k, v] of init instanceof Headers ? init._h : init[Symbol.iterator] ? init : Object.entries(init)) this._h.set(k.toLowerCase(), String(v));
     }
     get(k) {
       return this._h.get(String(k).toLowerCase()) ?? null;
@@ -1430,11 +1558,17 @@
       this.bodyUsed = true;
       return new Promise((res) => res(JSON.parse(this._body)));
     }
-    arrayBuffer() {
-      return Promise.reject(new TypeError("arrayBuffer() is not supported"));
+    async arrayBuffer() {
+      return F.encode(await this.text()).buffer;
     }
-    blob() {
-      return Promise.reject(new TypeError("blob() is not supported"));
+    async bytes() {
+      return F.encode(await this.text());
+    }
+    async blob() {
+      return new Blob([await this.text()], { type: this.headers.get("content-type") ?? "" });
+    }
+    get body() {
+      return (this._stream ??= ReadableStream.from([F.encode(this._body)]));
     }
     clone() {
       return new Response(this._body, this);
@@ -1455,11 +1589,29 @@
         reject(new TypeError(`fetch: ${method} is not supported yet`));
         return;
       }
-      const result = F.fetch(url);
-      if (!result) reject(new TypeError("Failed to fetch"));
-      else resolve(new Response(result[1], { status: Number(result[0]), url: F.resolve(url, null) ?? url }));
+      const signal = init.signal ?? input?.signal;
+      if (signal?.aborted) {
+        reject(signal.reason);
+        return;
+      }
+      signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+      const headers = new Headers(init.headers ?? input?.headers);
+      load(url, headers, (status, body, type) => {
+        if (!status) reject(new TypeError("Failed to fetch"));
+        else resolve(new Response(body, { status, url: F.resolve(url, null) ?? url, headers: type ? { "content-type": type } : {} }));
+      });
     });
   }
+  // Requests run in parallel; Rust calls back as each one finishes.
+  const loading = new Map();
+  function load(url, headers, done) {
+    loading.set(F.fetch(url, [...headers].flat()), done);
+  }
+  globalThis.__headless_chicken_fetched = (id, status, body, type) => {
+    const done = loading.get(id);
+    loading.delete(id);
+    done?.(status, body, type);
+  };
   class XMLHttpRequest extends EventTarget {
     constructor() {
       super();
@@ -1475,33 +1627,50 @@
     open(method, url) {
       this._method = String(method).toUpperCase();
       this._url = String(url);
+      this._headers = new Headers();
+      this._type = null;
       this.readyState = 1;
     }
-    setRequestHeader() {}
-    getResponseHeader() {
-      return null;
+    setRequestHeader(k, v) {
+      this._headers.set(k, v);
+    }
+    getResponseHeader(name) {
+      return /^content-type$/i.test(name) ? this._type : null;
     }
     getAllResponseHeaders() {
-      return "";
+      return this._type ? `content-type: ${this._type}\r\n` : "";
     }
-    abort() {}
+    abort() {
+      this._aborted = true;
+    }
     send() {
-      setTimeout(() => {
-        const result = this._method === "GET" ? F.fetch(this._url) : null;
+      const done = (status, body, type) => {
+        if (this._aborted) return;
         this.readyState = 4;
-        if (result) {
-          this.status = Number(result[0]);
-          this.responseText = result[1];
-          this.response = this.responseType === "json" ? JSON.parse(result[1]) : result[1];
+        if (status) {
+          this.status = status;
+          this._type = type;
+          this.responseURL = F.resolve(this._url, null) ?? this._url;
+          this.responseText = body;
+          this.response = body;
+          if (this.responseType === "json") {
+            try {
+              this.response = JSON.parse(body);
+            } catch {
+              this.response = null;
+            }
+          }
         }
         const fire = (type) => {
           const e = new Event(type);
           this.dispatchEvent(e);
         };
         fire("readystatechange");
-        fire(result ? "load" : "error");
+        fire(status ? "load" : "error");
         fire("loadend");
-      }, 0);
+      };
+      if (this._method === "GET") load(this._url, this._headers, done);
+      else setTimeout(done, 0);
     }
   }
   for (const [k, v] of Object.entries({ UNSENT: 0, OPENED: 1, HEADERS_RECEIVED: 2, LOADING: 3, DONE: 4 })) XMLHttpRequest[k] = v;
@@ -1549,6 +1718,47 @@
       return [];
     }
   }
+  // There is no layout while scripts run, so everything observed counts as
+  // on screen: lazy images load and "animate when visible" content appears.
+  // Each element is reported once per observer; otherwise the sentinel of an
+  // endless list would keep loading pages.
+  class IntersectionObserver extends Observer {
+    constructor(cb, options = {}) {
+      super(cb);
+      this.root = options?.root ?? null;
+      this.rootMargin = options?.rootMargin ?? "0px";
+      this.thresholds = [options?.threshold ?? 0].flat();
+      this._seen = new WeakSet();
+      this._new = new Set();
+    }
+    observe(target) {
+      if (this._seen.has(target)) return;
+      this._seen.add(target);
+      if (!this._new.size) addTimer(() => this._report(), 0, [], false);
+      this._new.add(target);
+    }
+    unobserve(target) {
+      this._new.delete(target);
+    }
+    disconnect() {
+      this._new.clear();
+    }
+    _report() {
+      const time = performance.now();
+      const entries = [...this._new].map((target) => {
+        const rect = target.getBoundingClientRect();
+        return { target, time, isIntersecting: true, intersectionRatio: 1, boundingClientRect: rect, intersectionRect: rect, rootBounds: null };
+      });
+      this._new.clear();
+      if (entries.length) this._cb(entries, this);
+    }
+  }
+  class PerformanceObserver extends Observer {
+    static supportedEntryTypes = [];
+  }
+  // Promises rejected without a handler, reported once the jobs that might
+  // still handle them have run.
+  const rejected = new Map();
   const noopListenerTarget = { addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} };
 
   const window = globalThis;
@@ -1558,6 +1768,7 @@
   // these internals, which are only reachable while it loads.
   const loaded = {};
   const internals = () => ({
+    F,
     wrap,
     document,
     window,
@@ -1601,18 +1812,38 @@
   // chunk; the stand-in's prototype then inherits the real one, so
   // `instanceof` and subclasses work.
   const lazyStubs = {};
-  function lazyClass(name) {
+  function lazyClass(name, statics = []) {
     const stub = function (...args) {
       if (!new.target) throw new TypeError(`Failed to construct '${name}': use 'new'`);
       return Reflect.construct(chunk("webapis")[name], args, new.target);
     };
+    for (const s of statics) stub[s] = (...args) => chunk("webapis")[name][s](...args);
     lazyStubs[name] = stub;
     return stub;
   }
 
   const globals = {
     AbortController: lazyClass("AbortController"),
-    AbortSignal: lazyClass("AbortSignal"),
+    AbortSignal: lazyClass("AbortSignal", ["abort", "timeout", "any"]),
+    DOMException: lazyClass("DOMException"),
+    ReadableStream: lazyClass("ReadableStream", ["from"]),
+    WritableStream: lazyClass("WritableStream"),
+    TransformStream: lazyClass("TransformStream"),
+    TextDecoderStream: lazyClass("TextDecoderStream"),
+    TextEncoderStream: lazyClass("TextEncoderStream"),
+    MessageChannel: lazyClass("MessageChannel"),
+    MessagePort: lazyClass("MessagePort"),
+    Blob: lazyClass("Blob"),
+    File: lazyClass("File"),
+    Animation: lazyClass("Animation"),
+    Image: function (width, height) {
+      const img = document.createElement("img");
+      if (width !== undefined) img.setAttribute("width", width);
+      if (height !== undefined) img.setAttribute("height", height);
+      return img;
+    },
+    CSS: { escape: cssEscape, supports: () => true },
+    reportError,
     FormData: lazyClass("FormData"),
     TextEncoder: lazyClass("TextEncoder"),
     TextDecoder: lazyClass("TextDecoder"),
@@ -1727,9 +1958,9 @@
       return !e.defaultPrevented;
     },
     MutationObserver: Observer,
-    IntersectionObserver: Observer,
+    IntersectionObserver,
     ResizeObserver: Observer,
-    PerformanceObserver: Observer,
+    PerformanceObserver,
     customElements: { define() {}, get() {}, whenDefined: () => Promise.resolve(), upgrade() {} },
     crypto: {
       getRandomValues(arr) {
@@ -1799,6 +2030,21 @@
     return nav ? [nav.url, nav.body === null ? "GET" : "POST", nav.body ?? ""] : null;
   };
   globalThis.__headless_chicken_vnow = () => vnow;
+  globalThis.__headless_chicken_rejection = (promise, reason, handled) => {
+    if (handled) rejected.delete(promise);
+    else rejected.set(promise, reason);
+  };
+  globalThis.__headless_chicken_flushRejections = () => {
+    for (const [promise, reason] of [...rejected]) {
+      rejected.delete(promise);
+      const event = new Event("unhandledrejection", { cancelable: true });
+      event.promise = promise;
+      event.reason = reason;
+      if (window.dispatchEvent(event)) {
+        F.error(`Unhandled rejection: ${reason instanceof Error ? `${reason.name}: ${reason.message}\n${reason.stack ?? ""}` : fmt([reason])}`);
+      }
+    }
+  };
   // Screenshots, snapshots and extracts read the DOM, where a form control
   // shows its attribute, not the value a script or the user set. Called by
   // Rust after the page loads and after every action.

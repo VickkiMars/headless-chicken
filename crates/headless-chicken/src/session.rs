@@ -22,7 +22,8 @@ use tokio::sync::{mpsc, oneshot};
 use url::Url;
 
 use crate::Error;
-use crate::browser::{BatchFetcher, Browser, NetLoader};
+use crate::browser::Browser;
+use crate::loader::{BatchFetcher, NetLoader, Preloads};
 
 /// Most steps accepted by one [`Browser::run`].
 pub const MAX_STEPS: usize = 200;
@@ -541,8 +542,10 @@ impl Driver {
                     (page.js.document().to_html(), page.url.clone())
                 };
                 let fetcher = BatchFetcher {
-                    fetcher: self.browser.inner.fetcher.clone(),
-                    runtime: self.runtime.clone(),
+                    preloads: std::sync::Mutex::new(Preloads::new(
+                        self.browser.inner.fetcher.clone(),
+                        self.runtime.clone(),
+                    )),
                 };
                 let _permit = self
                     .runtime
@@ -649,10 +652,12 @@ impl Driver {
             })?;
             status = response.status;
             let doc = Document::parse(&response.body, Some(&response.url));
-            let loader = NetLoader {
-                fetcher: inner.fetcher.clone(),
-                runtime: self.runtime.clone(),
-            };
+            let loader = NetLoader::new(
+                inner.fetcher.clone(),
+                self.runtime.clone(),
+                &doc,
+                inner.js.max_loads,
+            );
             let _permit = self.runtime.block_on(inner.js_limiter.acquire()).ok();
             let mut js =
                 JsPage::load(doc, Box::new(loader), &inner.js, wait).map_err(|failed| {

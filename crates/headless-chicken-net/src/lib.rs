@@ -133,7 +133,8 @@ pub struct RawResponse {
 }
 
 impl RawResponse {
-    fn into_text(self) -> Response {
+    /// Decodes the body as UTF-8, replacing invalid sequences.
+    pub fn into_text(self) -> Response {
         let bytes = self.body.len();
         let body = match String::from_utf8(self.body) {
             Ok(text) => text,
@@ -225,6 +226,24 @@ impl Fetcher {
         self.fetch(url, false).await
     }
 
+    /// Like [`Fetcher::get_resource`], sending `headers` too. Responses can
+    /// depend on those, so requests with any bypass the HTTP cache. They are
+    /// dropped when a redirect leaves the origin.
+    pub async fn get_with_headers(
+        &self,
+        url: &Url,
+        headers: &[(String, String)],
+    ) -> Result<Response, FetchError> {
+        if headers.is_empty() {
+            return self.get_resource(url).await;
+        }
+        let request = Navigation {
+            headers,
+            ..Navigation::default()
+        };
+        self.uncached(url, false, &request).await
+    }
+
     /// Loads a document the way a user's navigation does: `form` (an
     /// `application/x-www-form-urlencoded` body) makes it a `POST`, and
     /// `jar` sends and stores cookies on every hop, redirects included.
@@ -241,15 +260,25 @@ impl Fetcher {
         jar: Option<&CookieJar>,
         referrer: Option<&Url>,
     ) -> Result<Response, FetchError> {
-        let started = Instant::now();
         let request = Navigation {
             form,
             jar,
             referrer,
+            headers: &[],
         };
+        self.uncached(url, true, &request).await
+    }
+
+    async fn uncached(
+        &self,
+        url: &Url,
+        document_only: bool,
+        request: &Navigation<'_>,
+    ) -> Result<Response, FetchError> {
+        let started = Instant::now();
         match tokio::time::timeout(
             self.config.timeout,
-            self.fetch_inner(url, true, None, &request),
+            self.fetch_inner(url, document_only, None, request),
         )
         .await
         {
@@ -361,16 +390,23 @@ impl Fetcher {
                     builder = builder.header(IF_MODIFIED_SINCE, modified.as_str());
                 }
             }
+            let mut accept = if document_only {
+                DOCUMENT_ACCEPT
+            } else {
+                "*/*"
+            };
+            if current.origin() == url.origin() {
+                for (name, value) in navigation.headers {
+                    if name.eq_ignore_ascii_case("accept") {
+                        accept = value;
+                    } else {
+                        builder = builder.header(name, value);
+                    }
+                }
+            }
             let request = builder
                 .header(USER_AGENT, self.user_agent.clone())
-                .header(
-                    ACCEPT,
-                    if document_only {
-                        DOCUMENT_ACCEPT
-                    } else {
-                        "*/*"
-                    },
-                )
+                .header(ACCEPT, accept)
                 .header(ACCEPT_ENCODING, "gzip, deflate, br")
                 .body(Full::new(form.clone().unwrap_or_default()))
                 .map_err(|e| FetchError::Http(e.to_string()))?;
@@ -474,6 +510,7 @@ struct Navigation<'a> {
     form: Option<&'a str>,
     jar: Option<&'a CookieJar>,
     referrer: Option<&'a Url>,
+    headers: &'a [(String, String)],
 }
 
 /// The `Referer` browsers send by default: the full URL (without

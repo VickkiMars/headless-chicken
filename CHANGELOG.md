@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Web APIs that React, Next.js and Motion pages rely on: streams,
+  `MessageChannel`, `Blob`, `File`, Web Animations, `AbortSignal.timeout`
+  and `any`, live `attributes`, `compareDocumentPosition`, SVG namespaces,
+  and an `IntersectionObserver` that reports elements as visible.
+- Page `fetch` sends request headers and gives response bodies as streams,
+  bytes or blobs. Unhandled promise rejections are reported in `js.errors`.
 - Landing page for the frontend (`/`): a scroll-driven rooster head, chicken
   sounds with a mute button, copyable commands and interactive benchmark
   charts. The API demo moved to `/demo.html`.
@@ -46,6 +52,9 @@ All notable changes to this project are documented here. The format follows
 - Benchmarks for JavaScript-rendered pages and screenshots.
 
 ### Changed
+- Scripts, stylesheets, fonts, images and page requests download in
+  parallel, and time spent waiting for the network no longer uses up a
+  page's script budget (it has its own limit, `JsConfig::network_budget`).
 - Renamed the project from Feathr to Headless Chicken. The binary and crates are
   now `headless-chicken` and `headless-chicken-*`, environment variables start
   with `HEADLESS_CHICKEN_`, the screenshot header is
@@ -73,6 +82,7 @@ All notable changes to this project are documented here. The format follows
   at the core count.
 
 ### Fixed
+- Next.js pages stopped before React started, silently.
 - `xmlns` attributes were serialized as `:xmlns`.
 - Classic scripts run in sloppy mode, as in browsers.
 - Screenshot cache keyed by the full post-JavaScript HTML instead of the

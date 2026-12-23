@@ -587,18 +587,12 @@ fn probe_prelude_eval() {
     let mut install = Vec::new();
     let mut prelude = Vec::new();
     for _ in 0..50 {
-        let state = Rc::new(RefCell::new(State {
-            doc: Document::parse("<p>x</p>", None),
-            handles: Vec::new(),
-            ids: HashMap::new(),
-            report: JsReport::default(),
-            loader: Box::new(NoNetwork),
-            loads_left: 0,
-            pending_scripts: Vec::new(),
-            executed: std::collections::HashSet::new(),
-            started: std::time::Instant::now(),
-            user_agent: String::new(),
-        }));
+        let state = Rc::new(RefCell::new(State::new(
+            Document::parse("<body></body>", None),
+            Box::new(NoNetwork),
+            &JsConfig::default(),
+            Rc::new(Cell::new(Instant::now() + Duration::from_secs(3))),
+        )));
         let rt = Runtime::new().unwrap();
         let ctx = Context::full(&rt).unwrap();
         ctx.with(|ctx| {
@@ -640,4 +634,175 @@ fn lazily_loaded_web_apis_work() {
         doc.select_first("#out").unwrap().unwrap().text,
         "q=a b&c=on|6|héllo|true|undefined"
     );
+}
+
+/// Runs a script that ends with `out(value)` and returns the value as text.
+fn output(body: &str, script: &str) -> String {
+    let (doc, report) = run(&format!(
+        "<body>{body}<p id=out></p><script>const out = (v) => \
+         (document.getElementById('out').textContent = String(v));{script}</script></body>"
+    ));
+    assert!(report.errors.is_empty(), "{:?}", report.errors);
+    doc.select_first("#out").unwrap().unwrap().text
+}
+
+#[test]
+fn unhandled_rejections_are_reported_and_handled_ones_are_not() {
+    let (_, report) = run(r##"<script>
+        Promise.reject(new TypeError("lost"));
+        const late = Promise.reject(new Error("caught late"));
+        Promise.resolve().then(() => late.catch(() => {}));
+    </script>"##);
+    assert_eq!(report.errors.len(), 1, "{:?}", report.errors);
+    assert!(report.errors[0].contains("TypeError: lost"));
+
+    let (_, report) = run(r##"<script>
+        addEventListener("unhandledrejection", (e) => { console.log(e.reason); e.preventDefault(); });
+        Promise.reject("mine");
+    </script>"##);
+    assert!(report.errors.is_empty());
+    assert_eq!(report.console[0].text, "mine");
+}
+
+#[test]
+fn current_script_is_set_while_its_promise_jobs_run() {
+    assert_eq!(
+        output(
+            "",
+            "Promise.resolve().then(() => out(document.currentScript?.tagName));"
+        ),
+        "SCRIPT"
+    );
+}
+
+#[test]
+fn streams_carry_text_split_inside_characters() {
+    let text = output(
+        "",
+        r##"
+        const bytes = new TextEncoder().encode("héllo 🐔");
+        const source = new ReadableStream({
+            start(c) { for (const b of bytes) c.enqueue(new Uint8Array([b])); c.close(); },
+        });
+        (async () => {
+            let text = "";
+            for await (const part of source.pipeThrough(new TextDecoderStream())) text += part;
+            const body = await new Response("ok").body.getReader().read();
+            out(text + "|" + new TextDecoder().decode(body.value));
+        })();"##,
+    );
+    assert_eq!(text, "héllo 🐔|ok");
+}
+
+#[test]
+fn observed_elements_count_as_visible_once() {
+    let text = output(
+        "<i id=a></i>",
+        r##"
+        const a = document.getElementById("a");
+        let seen = 0;
+        const io = new IntersectionObserver((entries) => {
+            for (const e of entries) if (e.isIntersecting && e.target === a) seen++;
+            io.observe(a);
+        });
+        io.observe(a);
+        setTimeout(() => out(seen), 100);"##,
+    );
+    assert_eq!(text, "1");
+}
+
+#[test]
+fn animations_leave_their_last_keyframe() {
+    let text = output(
+        "<i id=a style='opacity: 0'></i><i id=b></i>",
+        r##"
+        const [a, b] = ["a", "b"].map((id) => document.getElementById(id));
+        b.animate([{ opacity: 0 }, { opacity: 0.5 }], 100);
+        const run = a.animate({ opacity: [0, 1] }, { duration: 300, delay: 50, fill: "forwards" });
+        run.onfinish = () => out([a.style.opacity, b.style.opacity, run.playState].join("|"));"##,
+    );
+    assert_eq!(text, "1||finished");
+}
+
+#[test]
+fn attributes_are_live_and_order_can_be_compared() {
+    let text = output(
+        "<div id=d class=x title=y><b></b></div><i id=i></i>",
+        r##"
+        const d = document.getElementById("d"), i = document.getElementById("i");
+        const order = [d.compareDocumentPosition(i), i.compareDocumentPosition(d), d.compareDocumentPosition(d.firstChild)];
+        const list = d.attributes;
+        while (list.length) d.removeAttributeNode(list[0]);
+        const input = document.createElement("input");
+        input.defaultValue = "v";
+        input.defaultChecked = true;
+        out([order, d.outerHTML, input.value, input.checked].join("|"));"##,
+    );
+    assert_eq!(text, "4,2,20|<div><b></b></div>|v|true");
+}
+
+#[test]
+fn svg_elements_know_their_namespace() {
+    let text = output(
+        "<svg><path></path></svg>",
+        r##"
+        const made = document.createElementNS("http://www.w3.org/2000/svg", "g");
+        out([document.querySelector("path"), made, document.body].map((e) => e.namespaceURI.split("/").pop()).join());"##,
+    );
+    assert_eq!(text, "svg,svg,xhtml");
+}
+
+/// Answers `start`ed requests in reverse order, `delay` apart.
+struct SlowLoader {
+    waiting: Vec<(u32, PageRequest)>,
+    delay: Duration,
+}
+
+impl ResourceLoader for SlowLoader {
+    fn load(&mut self, _: &Url) -> Result<(u16, String), String> {
+        std::thread::sleep(self.delay);
+        Ok((200, "window.loaded = true".into()))
+    }
+    fn start(&mut self, id: u32, request: &PageRequest) -> bool {
+        self.waiting.push((id, request.clone()));
+        true
+    }
+    fn next(&mut self, _: Duration) -> Option<(u32, Result<PageResponse, String>)> {
+        std::thread::sleep(self.delay);
+        let (id, request) = self.waiting.pop()?;
+        let headers: Vec<_> = request.headers.iter().map(|(k, _)| k.as_str()).collect();
+        let response = PageResponse {
+            status: 200,
+            body: format!("{}{}", request.url.path(), headers.join(",")),
+            content_type: Some("text/x-test".into()),
+        };
+        Some((id, Ok(response)))
+    }
+}
+
+#[test]
+fn requests_overlap_and_network_waits_are_not_script_time() {
+    let loader = SlowLoader {
+        waiting: Vec::new(),
+        delay: Duration::from_millis(60),
+    };
+    let config = JsConfig {
+        time_budget: Duration::from_millis(150),
+        ..JsConfig::default()
+    };
+    let (_, report) = run_with(
+        r##"<script src=/a.js></script><script src=/b.js></script><script>
+        const headers = { rsc: "1", cookie: "no", "User-Agent": "no" };
+        for (const url of ["/1", "https://elsewhere.test/2"]) {
+            fetch(url, { headers }).then(async (r) => console.log(await r.text(), r.headers.get("Content-Type")));
+        }
+        setTimeout(() => console.log("timeout"), 5);
+    </script>"##,
+        Box::new(loader),
+        &config,
+    );
+    let lines: Vec<_> = report.console.iter().map(|l| l.text.as_str()).collect();
+    assert_eq!(lines, ["/2 text/x-test", "/1rsc text/x-test", "timeout"]);
+    assert!(!report.timed_out);
+    assert_eq!(report.network_loads, 4);
 }

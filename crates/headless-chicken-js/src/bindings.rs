@@ -6,7 +6,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use rquickjs::{Ctx, Exception, Function, Object, Result};
+use rquickjs::{Ctx, Exception, Function, Object, Result, TypedArray};
 use url::Url;
 
 use crate::State;
@@ -121,7 +121,7 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, state: Shared) -> Result<()> {
             && st.doc.tag_name(c) == Some("script")
             && st.doc.is_inclusive_descendant(c, st.doc.document_id())
         {
-            st.pending_scripts.push(c);
+            st.queue_script(c);
         }
         ok
     });
@@ -245,22 +245,41 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, state: Shared) -> Result<()> {
             u.password().unwrap_or("").to_owned(),
         ])
     });
-    // Returns [status, body] or null when the request failed.
-    native!("fetch", s, move |url: String| -> Option<Vec<String>> {
+    // Starts a request and returns its id. The result arrives later through
+    // `__headless_chicken_fetched`.
+    native!("fetch", s, move |url: String,
+                              headers: Vec<String>|
+          -> u32 {
         let mut st = s.borrow_mut();
         let resolved = st
             .doc
             .base_url()
             .and_then(|b| b.join(&url).ok())
-            .or_else(|| Url::parse(&url).ok())?;
-        match st.load(&resolved) {
-            Ok((status, body)) => Some(vec![status.to_string(), body]),
-            Err(err) => {
-                st.console("warn", &format!("fetch {resolved} failed: {err}"));
-                None
-            }
+            .or_else(|| Url::parse(&url).ok());
+        let mut headers = headers.into_iter();
+        let mut pairs = Vec::new();
+        while let (Some(name), Some(value)) = (headers.next(), headers.next()) {
+            pairs.push((name, value));
         }
+        st.start_fetch(resolved, url, pairs)
     });
+    native!("error", s, move |message: String| {
+        s.borrow_mut().error(message);
+    });
+    api.set(
+        "encode",
+        Function::new(ctx.clone(), |ctx: Ctx<'js>, text: String| {
+            TypedArray::<u8>::new(ctx, text.into_bytes())
+        })?,
+    )?;
+    // Takes a plain array: reading a typed array's memory needs `unsafe`.
+    api.set(
+        "decode",
+        Function::new(ctx.clone(), |bytes: Vec<u8>| -> String {
+            let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes);
+            String::from_utf8_lossy(bytes).into_owned()
+        })?,
+    )?;
 
     // Evaluates a lazily loaded part of the prelude (see `prelude_cache`).
     api.set(

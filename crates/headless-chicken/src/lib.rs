@@ -19,6 +19,7 @@
 //! ```
 
 mod browser;
+mod loader;
 mod page_cache;
 mod report;
 mod screenshot_cache;

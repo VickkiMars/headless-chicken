@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use headless_chicken_dom::Document;
-use headless_chicken_js::{JsConfig, JsReport, ResourceLoader, Wait};
+use headless_chicken_js::{JsConfig, JsReport, Wait};
 use headless_chicken_net::{FetchConfig, Fetcher};
 use headless_chicken_signature::{PlanCache, Signature};
 use tokio::runtime::Handle;
@@ -14,6 +14,7 @@ use tokio::task::JoinSet;
 use url::Url;
 
 use crate::Error;
+use crate::loader::{BatchFetcher, NetLoader, Preloads};
 use crate::page_cache::PageContent;
 use crate::report::{
     Extract, PageReport, PlanMatch, ScreenshotOptions, ScreenshotResult, ScreenshotTimings, Timings,
@@ -142,22 +143,6 @@ impl Page {
     }
 }
 
-/// Loads page subresources from the JavaScript thread by blocking on the
-/// shared async fetcher.
-pub(crate) struct NetLoader {
-    pub(crate) fetcher: Fetcher,
-    pub(crate) runtime: Handle,
-}
-
-impl ResourceLoader for NetLoader {
-    fn load(&mut self, url: &Url) -> Result<(u16, String), String> {
-        self.runtime
-            .block_on(self.fetcher.get_resource(url))
-            .map(|r| (r.status, r.body))
-            .map_err(|e| e.to_string())
-    }
-}
-
 impl Browser {
     /// Creates a browser.
     pub fn new(config: BrowserConfig) -> Result<Self, Error> {
@@ -224,6 +209,18 @@ impl Browser {
         javascript: bool,
         wait: &Wait,
     ) -> Result<Page, Error> {
+        self.open_inner(url, javascript, wait, None).await
+    }
+
+    /// Opens a page. With `render`, also starts downloading what a render
+    /// of it will need, while its scripts run.
+    async fn open_inner(
+        &self,
+        url: &str,
+        javascript: bool,
+        wait: &Wait,
+        render: Option<&mut Preloads>,
+    ) -> Result<Page, Error> {
         if let Some(css) = &wait.wait_for {
             // Fail before fetching rather than after running the page.
             Document::parse("", None).count(css)?;
@@ -261,16 +258,23 @@ impl Browser {
         let mut document = Document::parse(&response.body, Some(&response.url));
         let mut parse_time = parse_started.elapsed();
 
+        if let Some(preloads) = render {
+            preloads.start(crate::loader::render_urls(&document));
+        }
+
         let mut js_report = None;
         let mut js_time = Duration::ZERO;
         if javascript && headless_chicken_js::has_scripts(&document) {
+            let config = self.inner.js.clone();
+            // Before waiting for an engine slot: scripts download meanwhile.
+            let loader = NetLoader::new(
+                self.inner.fetcher.clone(),
+                Handle::current(),
+                &document,
+                config.max_loads,
+            );
             let _js_permit = self.inner.js_limiter.acquire().await.ok();
             let js_started = Instant::now();
-            let loader = NetLoader {
-                fetcher: self.inner.fetcher.clone(),
-                runtime: Handle::current(),
-            };
-            let config = self.inner.js.clone();
             let wait = wait.clone();
             let (doc, report) = tokio::task::spawn_blocking(move || {
                 headless_chicken_js::run_page(document, Box::new(loader), &config, &wait)
@@ -374,11 +378,13 @@ impl Browser {
         options: &ScreenshotOptions,
     ) -> Result<ScreenshotResult, Error> {
         let started = Instant::now();
+        let mut preloads = Preloads::new(self.inner.fetcher.clone(), Handle::current());
         let page = self
-            .open_waiting(
+            .open_inner(
                 url,
                 options.js.unwrap_or(self.inner.javascript),
                 &options.wait,
+                Some(&mut preloads),
             )
             .await?;
 
@@ -426,8 +432,7 @@ impl Browser {
         let base = page.final_url.clone();
         let render = options.render.clone();
         let fetcher = BatchFetcher {
-            fetcher: self.inner.fetcher.clone(),
-            runtime: Handle::current(),
+            preloads: std::sync::Mutex::new(preloads),
         };
 
         let _permit = self.inner.render_limiter.acquire().await.ok();
@@ -516,34 +521,6 @@ impl Browser {
 
 fn cores() -> usize {
     std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get)
-}
-
-/// Loads screenshot subresources concurrently from the rendering thread.
-pub(crate) struct BatchFetcher {
-    pub(crate) fetcher: Fetcher,
-    pub(crate) runtime: Handle,
-}
-
-impl headless_chicken_render::ResourceFetcher for BatchFetcher {
-    fn fetch(&self, urls: &[Url]) -> Vec<Result<Vec<u8>, String>> {
-        self.runtime.block_on(async {
-            let mut tasks = JoinSet::new();
-            for (index, url) in urls.iter().cloned().enumerate() {
-                let fetcher = self.fetcher.clone();
-                tasks.spawn(async move { (index, fetcher.get_bytes(&url).await) });
-            }
-            let mut results: Vec<Result<Vec<u8>, String>> =
-                urls.iter().map(|_| Err("not loaded".to_owned())).collect();
-            while let Some(Ok((index, result))) = tasks.join_next().await {
-                results[index] = match result {
-                    Ok(r) if r.status < 400 => Ok(r.body),
-                    Ok(r) => Err(format!("HTTP {}", r.status)),
-                    Err(e) => Err(e.to_string()),
-                };
-            }
-            results
-        })
-    }
 }
 
 pub(crate) fn ms(duration: Duration) -> f64 {

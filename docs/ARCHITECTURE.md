@@ -70,6 +70,11 @@ waiting. Microtasks are drained after every task. Limits: heap, stack,
 wall-clock budget (an interrupt handler stops runaway loops), timer count,
 virtual horizon and number of loads.
 
+Downloads overlap: the scripts a page names start loading together before
+the first one runs, and page `fetch` calls run in parallel. The page waits
+for them in real time, outside its script budget but within a network one,
+and the virtual clock stands still meanwhile.
+
 Module scripts and `defer` scripts run after the parser-inserted ones, in
 document order. Module names are absolute URLs, so `import "./x.js"` resolves
 like in a browser; sources come through the same loader as classic scripts.
