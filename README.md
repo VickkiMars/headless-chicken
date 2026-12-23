@@ -200,6 +200,11 @@ minute (a batch counts once per URL, a live view as five) and answers `429` with
 `--block-private` keeps callers out of localhost, your network and cloud
 metadata; a public server needs it.
 
+The `Dockerfile` runs the demo website and the API together (`--web-dir`), with
+those limits on. On [Pxxl](https://pxxl.app), deploy the repository as it is and
+set `CLIENT_IP_HEADER=X-Pxxl-Client-IP`, so limits count each visitor and not
+the proxy. `RATE_LIMIT`, `LIVE_PER_DAY` and `CONCURRENCY` change the defaults.
+
 `/v1/open`, `/v1/batch` and `/v1/screenshot` also take `wait_for`,
 `wait_until` (`load` or `idle`) and `wait_ms`.
 

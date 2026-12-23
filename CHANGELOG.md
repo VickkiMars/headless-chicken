@@ -16,6 +16,8 @@ All notable changes to this project are documented here. The format follows
   address and day.
 - `headless-chicken serve --rate-limit N`: a request budget per client address,
   with `Retry-After` and `x-ratelimit-*` headers.
+- `Dockerfile` for the demo website and API in one container, with
+  `headless-chicken serve --web-dir DIR` and `--client-ip-header NAME`.
 - Web APIs that React, Next.js and Motion pages rely on: streams,
   `MessageChannel`, `Blob`, `File`, Web Animations, `AbortSignal.timeout`
   and `any`, live `attributes`, `compareDocumentPosition`, SVG namespaces,

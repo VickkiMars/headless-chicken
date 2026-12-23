@@ -28,6 +28,8 @@ server-side fetcher:
 - `--rate-limit N` caps requests per client address and minute. Behind a
   proxy add `--trust-proxy`, or every visitor shares one budget. It limits
   load only: it does not stop requests to internal addresses.
+- `--client-ip-header NAME` counts visitors by a header your host sets. Name
+  only one that the host always overwrites, or visitors can pick their address.
 - `--block-private` refuses every address outside the public internet, for
   pages, redirects, page scripts and images alike, at connection time (so DNS
   rebinding does not get around it). Use it whenever others choose the URLs. It
