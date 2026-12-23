@@ -12,6 +12,8 @@ All notable changes to this project are documented here. The format follows
   tick (`multipart/x-mixed-replace` over HTTP).
 - `--block-private` (`FetchConfig::block_private`): refuse addresses that are
   not on the public internet, checked at connection time.
+- `headless-chicken serve --live-per-day N`: seconds of live view per client
+  address and day.
 - `headless-chicken serve --rate-limit N`: a request budget per client address,
   with `Retry-After` and `x-ratelimit-*` headers.
 - Web APIs that React, Next.js and Motion pages rely on: streams,

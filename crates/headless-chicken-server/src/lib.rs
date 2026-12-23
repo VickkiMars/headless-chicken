@@ -416,9 +416,15 @@ async fn stream(
     let slot = state.limiter.start_stream(client)?;
     let mut frames = state.browser.stream(&req.url, &req.options).await?;
     let (mut sender, body) = Channel::<Bytes, std::convert::Infallible>::new(1);
+    let live_left = slot.watch(Duration::ZERO);
     tokio::spawn(async move {
-        let _held = (permit, slot);
+        let _permit = permit;
+        let mut last: Option<Instant> = None;
         while let Some(Ok(frame)) = frames.next().await {
+            // Time counts from the first picture, not while the page opens.
+            let now = Instant::now();
+            let watched = last.replace(now).map_or(Duration::ZERO, |t| now - t);
+            let used_up = slot.watch(watched) == Some(Duration::ZERO);
             let info = serde_json::to_string(&frame).unwrap_or_default();
             // Header values are ASCII; titles may not be.
             let info: String = info
@@ -435,6 +441,9 @@ async fn stream(
             if sender.send_data(part.into()).await.is_err() {
                 return; // The client went away.
             }
+            if used_up {
+                break;
+            }
         }
         // Nothing to do if the client left before the end.
         let _ = sender.send_data(Bytes::from_static(b"--frame--\r\n")).await;
@@ -443,7 +452,12 @@ async fn stream(
         (CONTENT_TYPE, "multipart/x-mixed-replace; boundary=frame"),
         (CACHE_CONTROL, "no-store"),
     ];
-    Ok((headers, axum::body::Body::new(body)).into_response())
+    let mut response = (headers, axum::body::Body::new(body)).into_response();
+    if let Some(left) = live_left {
+        let left = left.as_secs().into();
+        response.headers_mut().insert("x-live-remaining", left);
+    }
+    Ok(response)
 }
 
 /// Request body for `/v1/run`.
@@ -807,6 +821,7 @@ mod tests {
         let options = ServerOptions {
             rate_limit: Some(6),
             trust_proxy: true,
+            ..Default::default()
         };
         let app = router_with(Browser::new(BrowserConfig::default()).unwrap(), options);
         let send = async |uri: &str, from: &str, body: serde_json::Value| {
@@ -845,6 +860,43 @@ mod tests {
         let many = json!({ "urls": vec!["nope"; 7] });
         let huge = send("/v1/batch", "10.0.0.3", many).await;
         assert_eq!(huge.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn live_view_stops_when_the_daily_time_is_used() {
+        let server = FixtureServer::start().await;
+        let options = ServerOptions {
+            live_per_day: Some(1),
+            trust_proxy: true,
+            ..Default::default()
+        };
+        let app = router_with(Browser::new(BrowserConfig::default()).unwrap(), options);
+        let send = async |from: &str, duration_ms: u64| {
+            let body = json!({
+                "url": server.url("/ticker").as_str(), "interval_ms": 300,
+                "duration_ms": duration_ms, "width": 200, "height": 100,
+            });
+            let request = Request::builder()
+                .method("POST")
+                .uri("/v1/stream")
+                .header("content-type", "application/json")
+                .header("x-forwarded-for", from)
+                .body(Body::from(body.to_string()))
+                .unwrap();
+            app.clone().oneshot(request).await.unwrap()
+        };
+        let started = Instant::now();
+        let first = send("10.0.0.1", 60_000).await;
+        assert_eq!(first.headers()["x-live-remaining"], "1");
+        to_bytes(first.into_body(), usize::MAX).await.unwrap();
+        assert!(started.elapsed() < Duration::from_secs(20), "cut short");
+
+        let refused = send("10.0.0.1", 1000).await;
+        assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert!(refused.headers().contains_key("retry-after"));
+        let bytes = to_bytes(refused.into_body(), usize::MAX).await.unwrap();
+        assert!(String::from_utf8_lossy(&bytes).contains("daily_limit"));
+        assert_eq!(send("10.0.0.2", 500).await.status(), StatusCode::OK);
     }
 
     /// Every way in must refuse: the page itself, and what it loads.

@@ -149,6 +149,10 @@ enum Command {
         /// limit). A batch counts once per URL, a live view as five.
         #[arg(long, value_name = "N")]
         rate_limit: Option<u32>,
+        /// Seconds of live view each client address gets per day (default: no
+        /// limit).
+        #[arg(long, value_name = "SECONDS")]
+        live_per_day: Option<u32>,
         /// Tell clients apart by the last X-Forwarded-For entry. Only when
         /// the server is reachable solely through a proxy that sets it.
         #[arg(long)]
@@ -479,6 +483,7 @@ fn main() -> Result<()> {
             net,
             concurrency,
             rate_limit,
+            live_per_day,
             trust_proxy,
         } => {
             let rt = tokio::runtime::Builder::new_multi_thread()
@@ -489,6 +494,7 @@ fn main() -> Result<()> {
                 browser(&net, concurrency, true)?,
                 headless_chicken_server::ServerOptions {
                     rate_limit,
+                    live_per_day,
                     trust_proxy,
                 },
             ))

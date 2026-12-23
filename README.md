@@ -196,6 +196,7 @@ curl -s localhost:7070/v1/open -H 'content-type: application/json' \
 `headless-chicken serve --rate-limit 30` allows each client address 30 requests a
 minute (a batch counts once per URL, a live view as five) and answers `429` with
 `Retry-After` past that. Add `--trust-proxy` behind a reverse proxy.
+`--live-per-day 30` gives each address 30 seconds of live view a day.
 `--block-private` keeps callers out of localhost, your network and cloud
 metadata; a public server needs it.
 

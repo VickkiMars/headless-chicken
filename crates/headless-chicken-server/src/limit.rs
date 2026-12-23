@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Instant;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use axum::extract::{ConnectInfo, Request, State};
 use axum::http::{Extensions, HeaderMap, HeaderValue, StatusCode};
@@ -24,6 +24,9 @@ pub struct ServerOptions {
     /// Requests each client address may make per minute; `None` for no
     /// limit. A batch counts once per URL and a live view as five.
     pub rate_limit: Option<u32>,
+    /// Seconds of live view each client address gets per day (UTC), counted
+    /// from the first picture; `None` for no limit.
+    pub live_per_day: Option<u32>,
     /// Take the client address from the last `X-Forwarded-For` entry. Only
     /// for servers reachable solely through a proxy that sets it, as clients
     /// can write anything there themselves.
@@ -34,10 +37,14 @@ struct Client {
     tokens: f64,
     at: Instant,
     streams: usize,
+    /// Live view used on `day`.
+    watched: Duration,
+    day: u64,
 }
 
 pub(crate) struct Limiter {
     per_minute: Option<f64>,
+    live_per_day: Option<Duration>,
     trust_proxy: bool,
     clients: Mutex<HashMap<IpAddr, Client>>,
 }
@@ -48,6 +55,22 @@ pub(crate) struct ClientAddr(IpAddr);
 
 /// A live view being counted; dropping it frees the place.
 pub(crate) struct StreamSlot(Arc<Limiter>, IpAddr);
+
+impl StreamSlot {
+    /// Counts `time` as watched; see [`Limiter::watch`].
+    pub(crate) fn watch(&self, time: Duration) -> Option<Duration> {
+        self.0.watch(self.1, time)
+    }
+}
+
+/// Seconds in a day.
+const DAY: u64 = 86_400;
+
+fn unix_seconds() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |t| t.as_secs())
+}
 
 impl Drop for StreamSlot {
     fn drop(&mut self) {
@@ -61,6 +84,7 @@ impl Limiter {
     pub(crate) fn new(options: ServerOptions) -> Self {
         Self {
             per_minute: options.rate_limit.map(|n| f64::from(n.max(1))),
+            live_per_day: options.live_per_day.map(|s| Duration::from_secs(s.into())),
             trust_proxy: options.trust_proxy,
             clients: Mutex::default(),
         }
@@ -82,11 +106,29 @@ impl Limiter {
                 clients.remove(&oldest);
             }
         }
-        clients.entry(ip).or_insert(Client {
+        let today = unix_seconds() / DAY;
+        let client = clients.entry(ip).or_insert(Client {
             tokens: self.per_minute.unwrap_or_default(),
             at: now,
             streams: 0,
-        })
+            watched: Duration::ZERO,
+            day: today,
+        });
+        if client.day != today {
+            client.day = today;
+            client.watched = Duration::ZERO;
+        }
+        client
+    }
+
+    /// Adds `time` to the live view the client has used today and returns
+    /// what is left, or `None` when there is no limit.
+    fn watch(&self, ip: IpAddr, time: Duration) -> Option<Duration> {
+        let limit = self.live_per_day?;
+        let mut clients = self.lock();
+        let client = self.client_entry(&mut clients, ip, Instant::now());
+        client.watched += time;
+        Some(limit.saturating_sub(client.watched))
     }
 
     /// Takes `cost` from the client's budget and returns what is left, or
@@ -134,8 +176,20 @@ impl Limiter {
     }
 
     /// Counts a live view against the client, on top of its request.
+    /// Refuses one with no live view left today.
     pub(crate) fn start_stream(self: &Arc<Self>, addr: ClientAddr) -> Result<StreamSlot, ApiError> {
-        if self.per_minute.is_some() {
+        if self.watch(addr.0, Duration::ZERO) == Some(Duration::ZERO) {
+            let limit = self.live_per_day.unwrap_or_default().as_secs();
+            return Err(ApiError {
+                retry_after: Some(DAY - unix_seconds() % DAY),
+                status: StatusCode::TOO_MANY_REQUESTS,
+                body: ApiErrorBody {
+                    code: "daily_limit",
+                    message: format!("you have used today's {limit} seconds of live view"),
+                },
+            });
+        }
+        if self.per_minute.is_some() || self.live_per_day.is_some() {
             if self.lock().get(&addr.0).map_or(0, |c| c.streams) >= STREAMS_PER_CLIENT {
                 return Err(ApiError {
                     retry_after: None,
