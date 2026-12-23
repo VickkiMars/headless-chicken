@@ -1,23 +1,4 @@
-@import "@fontsource/instrument-serif/400.css";
-@import "@fontsource/instrument-serif/400-italic.css";
-@import "@fontsource-variable/figtree/index.css";
-
-:root {
-  --ink: #17120f; --muted: #6d645e; --line: #e9e3dd; --red: #d3172e; --night: #0b0808;
-  --serif: "Instrument Serif", "Times New Roman", serif;
-  --sans: "Figtree Variable", system-ui, sans-serif;
-  color-scheme: light;
-}
-* { box-sizing: border-box; }
-html { scroll-behavior: smooth; }
-body { margin: 0; background: #fff; color: var(--ink); font: 17px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
-h1, h2, h3, p, ul, dl, dd { margin: 0; padding: 0; }
-a { color: var(--red); text-underline-offset: 3px; }
-:focus-visible { outline: 3px solid var(--red); outline-offset: 3px; border-radius: 6px; }
-
-.pill { background: var(--red); color: #fff; text-decoration: none; font-size: 14px; font-weight: 700; padding: 6px 20px; border-radius: 99px; }
-.pill:hover { background: #b51026; }
-.pill.big { font-size: 17px; padding: 13px 30px; }
+@import "./base.css";
 
 /* The rooster is one fixed canvas; section backgrounds slide underneath it. */
 #stage { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 1; pointer-events: none; }
@@ -116,7 +97,6 @@ a { color: var(--red); text-underline-offset: 3px; }
 .why { background: var(--night); color: #fff; }
 .why h2, .get h2 { font-size: clamp(38px, 5.4vw, 72px); line-height: 1.02; letter-spacing: -.04em; text-align: center; }
 .lede { text-align: center; color: #cbbdb2; margin: 14px 0 44px; font-size: 20px; }
-[hidden] { display: none !important; }
 .tabs, .runs { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .tabs button, .runs button { border: 0; cursor: pointer; border-radius: 99px; font: 600 16px var(--sans); height: 46px; padding: 0 20px; background: #231b18; color: #e4d8cf; }
 .tabs button:hover, .runs button:hover { background: #382c27; }

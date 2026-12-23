@@ -9,7 +9,7 @@ All notable changes to this project are documented here. The format follows
 ### Added
 - Live view: `Browser::stream`, `headless-chicken stream` and
   `POST /v1/stream` keep a page running in real time and send a PNG every
-  tick (`multipart/x-mixed-replace` over HTTP).
+  tick (`multipart/x-mixed-replace` over HTTP). The demo has a Live tab.
 - `--block-private` (`FetchConfig::block_private`): refuse addresses that are
   not on the public internet, checked at connection time.
 - `headless-chicken serve --live-per-day N`: seconds of live view per client
