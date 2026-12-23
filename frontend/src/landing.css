@@ -157,6 +157,8 @@ pre code { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
 .cta a:not(.pill) { text-decoration: none; }
 footer { position: relative; background: #faf6f2; border-top: 1px solid var(--line); text-align: center; color: var(--muted); font-size: 13px; padding: 24px 24px 84px; }
 footer a { color: inherit; }
+footer .by { font-size: 17px; margin-bottom: 6px; }
+footer .by a { color: var(--ink); font-weight: 700; }
 footer .pxxl { display: flex; align-items: center; gap: 9px; width: fit-content; margin: 8px auto 22px; padding: 11px 22px; border-radius: 99px; background: var(--night); color: #fff; font-size: 16px; text-decoration: none; }
 footer .pxxl:hover { background: #3a2c26; }
 

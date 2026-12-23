@@ -127,3 +127,5 @@ pre.value { margin: 10px 0 0; padding: 12px 14px; border-radius: 11px; backgroun
 }
 
 .clock { font-variant-numeric: tabular-nums; }
+footer { text-align: center; color: var(--muted); font-size: 14px; padding: 0 24px 40px; }
+footer a { color: var(--ink); font-weight: 600; }
