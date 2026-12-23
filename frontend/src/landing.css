@@ -93,6 +93,16 @@
 .dots i { width: 9px; height: 9px; border-radius: 50%; background: #ddd5ce; transition: background .2s; }
 .dots i.on { background: var(--red); }
 
+.live { position: relative; padding: 120px max(16px, calc(50vw - 520px)) 130px; color: #fff; overflow: hidden; background: linear-gradient(#2f6fd0 0%, #6aa6ea 52%, #f6c9a4 92%, #ffe3b8 100%); }
+.live .clouds { z-index: 0; }
+.live > :not(.clouds) { position: relative; }
+.live h2 { font: 400 clamp(44px, 6vw, 84px)/1 var(--serif); letter-spacing: -.015em; text-align: center; }
+.live .lede { color: #fff; max-width: 34em; margin-inline: auto; }
+.live .window { box-shadow: 0 30px 70px -20px rgb(20 40 90 / .55); }
+.try { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 26px 0 0; padding: 0; list-style: none; }
+.try button { border: 0; cursor: pointer; height: 44px; padding: 0 18px; border-radius: 99px; background: rgb(23 18 15 / .82); color: #fff; font: 600 15px var(--sans); }
+.try button:hover { background: var(--ink); }
+
 .why, .get { position: relative; padding: 130px max(24px, calc(50vw - 520px)); }
 .why { background: var(--night); color: #fff; }
 .why h2, .get h2 { font-size: clamp(38px, 5.4vw, 72px); line-height: 1.02; letter-spacing: -.04em; text-align: center; }

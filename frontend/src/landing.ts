@@ -3,6 +3,7 @@
 // sections down the page.
 
 import { initBench } from "./bench";
+import { initLive } from "./live";
 import { initSound, play, type Cue } from "./sound";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -40,7 +41,7 @@ const cmdLabel = $("cmd-label");
 const copy = $<HTMLButtonElement>("copy");
 const steps = [...document.querySelectorAll<HTMLElement>(".step")];
 const dots = [...$("dots").children];
-const sections = { hero: $("top"), what: $("what"), how: $("how"), why: $("why"), get: $("get") };
+const sections = { hero: $("top"), what: $("what"), how: $("how"), live: $("live"), why: $("why"), get: $("get") };
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
 let vw = 0;
@@ -163,6 +164,7 @@ function listen(y: number, item: number) {
     const dir = passed(el.offsetTop + at * (el.offsetHeight - vh));
     if (dir) cue = (dir > 0 ? down : up) ?? cue;
   }
+  if (passed(sections.live.offsetTop - vh * 0.5) > 0) cue = "hatch";
   if (passed(sections.why.offsetTop - vh * 0.5) > 0) cue = "flutter";
   if (passed(sections.get.offsetTop - vh * 0.5) > 0) cue = "cackle"; // laid an egg
   if (cue) play(cue);
@@ -203,7 +205,7 @@ function frame() {
   const pop = ease(howP, guest.up, guest.up + 0.09) * (1 - ease(howP, guest.down, guest.down + 0.07));
   const lift = small ? 0.16 : 0.24;
   cy += pop * lift * w * (small ? 0.8 : 0.4);
-  cy -= Math.max(0, y - (top(sections.why) - vh)); // scroll away with "how"
+  cy -= Math.max(0, y - (top(sections.live) - vh)); // scroll away with "how"
 
   // Gentle, chicken-like head movements.
   const loose = ease(hp, 0.6, 0.8);
@@ -273,6 +275,16 @@ function request() {
 }
 
 initBench($("bench"));
+
+const live = initLive($<HTMLFormElement>("live-window"), { interval: () => 1000, duration: 60_000 });
+$("live-try").addEventListener("click", (event) => {
+  const url = (event.target as HTMLElement).dataset.url;
+  if (url) void live.start(url);
+});
+// Never keeps running, and using up the visitor's time, out of sight.
+new IntersectionObserver(([entry]) => {
+  if (!entry.isIntersecting) live.stop();
+}).observe($("live-window"));
 
 // Star count for the GitHub button; the button works without it.
 fetch("https://api.github.com/repos/ikwerre-dev/headless-chicken")

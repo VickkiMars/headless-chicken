@@ -84,6 +84,26 @@
         </div>
       </section>
 
+      <section id="live" class="live">
+        <div class="clouds"></div>
+        <h2>Watch it live.</h2>
+        <p class="lede">Type an address. The chicken opens the page and sends back a fresh picture every second.</p>
+        <form class="window" id="live-window">
+          <div class="window-top">
+            <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
+            <input name="url" type="url" required aria-label="Address of the page to watch" value="https://honour.pxxl.pro" />
+            <button type="submit">Watch</button>
+          </div>
+          <div class="screen"><img src="/live-still.jpg" alt="Saved picture of honour.pxxl.pro" /><div class="say" aria-live="polite"></div></div>
+          <div class="window-foot"><i class="beat"></i><b>Not watching yet</b><span class="when"></span></div>
+        </form>
+        <ul class="try" id="live-try">
+          <li><button type="button" data-url="https://honour.pxxl.pro">honour.pxxl.pro</button></li>
+          <li><button type="button" data-url="https://www.unixtimestamp.com">A ticking clock</button></li>
+          <li><button type="button" data-url="https://news.ycombinator.com">Hacker News</button></li>
+        </ul>
+      </section>
+
       <section id="why" class="why">
         <h2>Benchmarks</h2>
         <p class="lede">Headless Chicken against Lightpanda and Chromium. Shorter bars are better.</p>
