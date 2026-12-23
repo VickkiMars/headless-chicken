@@ -224,7 +224,7 @@ function glide(now: number) {
     shown = scrollY;
   } else {
     // By time, not by frame, so 60 and 120 Hz screens feel the same.
-    shown += left * (1 - Math.exp(-clamp(now - shownAt, 8, 50) / 80));
+    shown += left * (1 - Math.exp(-clamp(now - shownAt, 8, 50) / 50));
     request();
   }
   shownAt = now;

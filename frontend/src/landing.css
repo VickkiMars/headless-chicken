@@ -177,6 +177,10 @@ footer .pxxl { display: flex; align-items: center; gap: 9px; width: fit-content;
 footer .pxxl:hover { background: #3a2c26; }
 
 @media (max-width: 760px) {
+  /* Shorter than on a computer: a swipe moves less than a trackpad does. */
+  .hero { height: 320vh; }
+  .what { height: 400vh; }
+  .how { height: 360vh; }
   .scroll-cue { bottom: 84px; } /* clear of the sound button */
   .split { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; row-gap: 46vh; text-align: center; font-size: 32px; }
   .split span:first-child { text-align: center; align-self: end; }
