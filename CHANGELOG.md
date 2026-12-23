@@ -73,6 +73,7 @@ All notable changes to this project are documented here. The format follows
   at the core count.
 
 ### Fixed
+- `xmlns` attributes were serialized as `:xmlns`.
 - Classic scripts run in sloppy mode, as in browsers.
 - Screenshot cache keyed by the full post-JavaScript HTML instead of the
   visible text only (style changes returned stale screenshots), and bounded
