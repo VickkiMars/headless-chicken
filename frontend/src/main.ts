@@ -25,7 +25,7 @@ async function checkHealth() {
     pill.textContent = `API online · v${version}`;
     pill.className = "pill ok";
   } catch {
-    pill.textContent = "API offline · run `feathr serve`";
+    pill.textContent = "API offline · run `headless-chicken serve`";
     pill.className = "pill bad";
   }
 }
@@ -254,7 +254,7 @@ $<HTMLFormElement>("#shot-form").addEventListener("submit", async (event) => {
           "div",
           { class: "result-head" },
           h("div", {}, h("h2", {}, meta.title ?? "(no title)"), h("span", { class: "muted" }, `${meta.width}×${meta.height} · ${kb(meta.bytes)} · ${meta.resources_loaded} resources`)),
-          h("a", { class: "pill ok", href: lastImageUrl, download: "feathr.png" }, "Download PNG"),
+          h("a", { class: "pill ok", href: lastImageUrl, download: "headless-chicken.png" }, "Download PNG"),
         ),
         h(
           "div",

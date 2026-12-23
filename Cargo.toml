@@ -7,22 +7,22 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.85"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/ikwerre-dev/Feathr"
-homepage = "https://github.com/ikwerre-dev/Feathr"
+repository = "https://github.com/ikwerre-dev/headless-chicken"
+homepage = "https://github.com/ikwerre-dev/headless-chicken"
 authors = ["The Feathr Authors"]
 keywords = ["headless", "browser", "automation", "scraping", "agents"]
 categories = ["web-programming", "command-line-utilities"]
 
 [workspace.dependencies]
 # Internal crates
-feathr = { path = "crates/feathr", version = "0.1.0" }
-feathr-dom = { path = "crates/feathr-dom", version = "0.1.0" }
-feathr-js = { path = "crates/feathr-js", version = "0.1.0" }
-feathr-render = { path = "crates/feathr-render", version = "0.1.0" }
-feathr-net = { path = "crates/feathr-net", version = "0.1.0" }
-feathr-signature = { path = "crates/feathr-signature", version = "0.1.0" }
-feathr-server = { path = "crates/feathr-server", version = "0.1.0" }
-feathr-testkit = { path = "crates/feathr-testkit" }
+headless-chicken = { path = "crates/headless-chicken", version = "0.1.0" }
+headless-chicken-dom = { path = "crates/headless-chicken-dom", version = "0.1.0" }
+headless-chicken-js = { path = "crates/headless-chicken-js", version = "0.1.0" }
+headless-chicken-render = { path = "crates/headless-chicken-render", version = "0.1.0" }
+headless-chicken-net = { path = "crates/headless-chicken-net", version = "0.1.0" }
+headless-chicken-signature = { path = "crates/headless-chicken-signature", version = "0.1.0" }
+headless-chicken-server = { path = "crates/headless-chicken-server", version = "0.1.0" }
+headless-chicken-testkit = { path = "crates/headless-chicken-testkit" }
 
 # External crates
 anyhow = "1.0.105"
@@ -59,7 +59,7 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 url = "2.5.9"
 
 [workspace.lints.rust]
-# Denied everywhere; the single audited exception is feathr-js/src/prelude_cache.rs.
+# Denied everywhere; the single audited exception is headless-chicken-js/src/prelude_cache.rs.
 unsafe_code = "deny"
 missing_docs = "warn"
 rust_2018_idioms = { level = "warn", priority = -1 }

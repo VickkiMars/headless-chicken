@@ -1,10 +1,10 @@
 // Profiles a large batch with macOS `sample` while serving the fixtures.
 //
-//   node profile-batch.mjs path/to/feathr out.txt [page|spa]
+//   node profile-batch.mjs path/to/headless-chicken out.txt [page|spa]
 //
 // Build the binary with symbols first, for example:
 //   CARGO_TARGET_DIR=target/prof CARGO_PROFILE_RELEASE_STRIP=false \
-//   CARGO_PROFILE_RELEASE_DEBUG=line-tables-only cargo build --release -p feathr-cli
+//   CARGO_PROFILE_RELEASE_DEBUG=line-tables-only cargo build --release -p headless-chicken-cli
 //
 // Everything stays asynchronous: the fixture server runs in this process, so
 // blocking the event loop would stall the browser under test.
@@ -17,7 +17,7 @@ import { startServer } from "./fixtures.mjs";
 
 const [bin, out, kind = "page"] = process.argv.slice(2);
 const { server, base } = await startServer();
-const file = path.join(os.tmpdir(), `feathr-profile-${process.pid}.txt`);
+const file = path.join(os.tmpdir(), `headless-chicken-profile-${process.pid}.txt`);
 writeFileSync(file, Array.from({ length: 20000 }, (_, i) => `${base}/${kind}/${i % 500}`).join("\n"));
 
 const exited = (child) => new Promise((resolve) => child.on("exit", resolve));

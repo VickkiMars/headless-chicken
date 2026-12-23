@@ -767,140 +767,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "feathr"
-version = "0.1.0"
-dependencies = [
- "blake3",
- "feathr-dom",
- "feathr-js",
- "feathr-net",
- "feathr-render",
- "feathr-signature",
- "feathr-testkit",
- "serde",
- "serde_json",
- "thiserror",
- "tokio",
- "url",
-]
-
-[[package]]
-name = "feathr-cli"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "base64",
- "clap",
- "feathr",
- "feathr-server",
- "mimalloc",
- "serde_json",
- "tokio",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "feathr-dom"
-version = "0.1.0"
-dependencies = [
- "cssparser",
- "html5ever",
- "memchr",
- "precomputed-hash",
- "selectors 0.41.0",
- "serde",
- "thiserror",
- "url",
-]
-
-[[package]]
-name = "feathr-js"
-version = "0.1.0"
-dependencies = [
- "feathr-dom",
- "rquickjs",
- "serde",
- "serde_json",
- "thiserror",
- "url",
-]
-
-[[package]]
-name = "feathr-net"
-version = "0.1.0"
-dependencies = [
- "brotli-decompressor",
- "bytes",
- "feathr-testkit",
- "flate2",
- "http",
- "http-body-util",
- "httpdate",
- "hyper",
- "hyper-rustls",
- "hyper-util",
- "rustls",
- "thiserror",
- "tokio",
- "url",
- "webpki-roots",
-]
-
-[[package]]
-name = "feathr-render"
-version = "0.1.0"
-dependencies = [
- "anyrender",
- "anyrender_vello_cpu",
- "blitz-dom",
- "blitz-html",
- "blitz-paint",
- "blitz-traits",
- "bytes",
- "parley",
- "png",
- "serde",
- "thiserror",
- "url",
-]
-
-[[package]]
-name = "feathr-server"
-version = "0.1.0"
-dependencies = [
- "axum",
- "base64",
- "feathr",
- "feathr-testkit",
- "serde",
- "serde_json",
- "tokio",
- "tower",
- "tracing",
-]
-
-[[package]]
-name = "feathr-signature"
-version = "0.1.0"
-dependencies = [
- "blake3",
- "feathr-dom",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "feathr-testkit"
-version = "0.1.0"
-dependencies = [
- "axum",
- "brotli",
- "flate2",
- "tokio",
- "url",
-]
-
-[[package]]
 name = "find-msvc-tools"
 version = "0.1.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1116,6 +982,140 @@ dependencies = [
  "allocator-api2",
  "equivalent",
  "foldhash",
+]
+
+[[package]]
+name = "headless-chicken"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "headless-chicken-dom",
+ "headless-chicken-js",
+ "headless-chicken-net",
+ "headless-chicken-render",
+ "headless-chicken-signature",
+ "headless-chicken-testkit",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "url",
+]
+
+[[package]]
+name = "headless-chicken-cli"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64",
+ "clap",
+ "headless-chicken",
+ "headless-chicken-server",
+ "mimalloc",
+ "serde_json",
+ "tokio",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "headless-chicken-dom"
+version = "0.1.0"
+dependencies = [
+ "cssparser",
+ "html5ever",
+ "memchr",
+ "precomputed-hash",
+ "selectors 0.41.0",
+ "serde",
+ "thiserror",
+ "url",
+]
+
+[[package]]
+name = "headless-chicken-js"
+version = "0.1.0"
+dependencies = [
+ "headless-chicken-dom",
+ "rquickjs",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "url",
+]
+
+[[package]]
+name = "headless-chicken-net"
+version = "0.1.0"
+dependencies = [
+ "brotli-decompressor",
+ "bytes",
+ "flate2",
+ "headless-chicken-testkit",
+ "http",
+ "http-body-util",
+ "httpdate",
+ "hyper",
+ "hyper-rustls",
+ "hyper-util",
+ "rustls",
+ "thiserror",
+ "tokio",
+ "url",
+ "webpki-roots",
+]
+
+[[package]]
+name = "headless-chicken-render"
+version = "0.1.0"
+dependencies = [
+ "anyrender",
+ "anyrender_vello_cpu",
+ "blitz-dom",
+ "blitz-html",
+ "blitz-paint",
+ "blitz-traits",
+ "bytes",
+ "parley",
+ "png",
+ "serde",
+ "thiserror",
+ "url",
+]
+
+[[package]]
+name = "headless-chicken-server"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64",
+ "headless-chicken",
+ "headless-chicken-testkit",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+ "tracing",
+]
+
+[[package]]
+name = "headless-chicken-signature"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "headless-chicken-dom",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "headless-chicken-testkit"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "brotli",
+ "flate2",
+ "tokio",
+ "url",
 ]
 
 [[package]]

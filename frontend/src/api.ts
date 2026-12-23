@@ -1,4 +1,4 @@
-// Typed client for the Feathr HTTP API.
+// Typed client for the Headless Chicken HTTP API.
 
 export interface ElementData {
   tag: string;
@@ -66,7 +66,7 @@ export interface ScreenshotRequest extends WaitOptions {
   js: boolean;
 }
 
-/** How long a page runs before Feathr reads it. */
+/** How long a page runs before Headless Chicken reads it. */
 export interface WaitOptions {
   wait_for?: string;
   wait_until?: "load" | "idle";
@@ -147,7 +147,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
       body: body ? JSON.stringify(body) : undefined,
     });
   } catch {
-    throw new ApiError("unreachable", "Cannot reach the Feathr API. Is `feathr serve` running?");
+    throw new ApiError("unreachable", "Cannot reach the Headless Chicken API. Is `headless-chicken serve` running?");
   }
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => null);
@@ -167,13 +167,13 @@ async function screenshot(url: string, options: ScreenshotRequest): Promise<{ im
       body: JSON.stringify({ url, ...options }),
     });
   } catch {
-    throw new ApiError("unreachable", "Cannot reach the Feathr API. Is `feathr serve` running?");
+    throw new ApiError("unreachable", "Cannot reach the Headless Chicken API. Is `headless-chicken serve` running?");
   }
   if (!res.ok) {
     const data = await res.json().catch(() => null);
     throw new ApiError(data?.error?.code ?? `http_${res.status}`, data?.error?.message ?? res.statusText);
   }
-  const meta = JSON.parse(res.headers.get("x-feathr-screenshot") ?? "{}") as ScreenshotMeta;
+  const meta = JSON.parse(res.headers.get("x-headless-chicken-screenshot") ?? "{}") as ScreenshotMeta;
   return { image: await res.blob(), meta };
 }
 

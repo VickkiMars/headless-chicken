@@ -22,9 +22,9 @@ All notable changes to this project are documented here. The format follows
   `snapshot`, `screenshot`, `back`). Links, GET and POST forms and
   `location` changes navigate; cookies persist per session. Elements are
   found by CSS or by `text=` (visible text, label, placeholder).
-- `feathr run` (steps as JSON), `POST /v1/run`, `/v1/sessions` endpoints and
-  `feathr mcp`, an MCP server exposing the steps as tools for AI agents.
-- `feathr-net`: `Fetcher::navigate` (form posts, `Referer`/`Origin`,
+- `headless-chicken run` (steps as JSON), `POST /v1/run`, `/v1/sessions` endpoints and
+  `headless-chicken mcp`, an MCP server exposing the steps as tools for AI agents.
+- `headless-chicken-net`: `Fetcher::navigate` (form posts, `Referer`/`Origin`,
   cookies across redirects) and a bounded `CookieJar`.
 - Inline event handler attributes (`onclick="…"`), `KeyboardEvent.keyCode`,
   `InputEvent.data`, `SVGElement`, `AbortController`, `FormData`,
@@ -36,21 +36,26 @@ All notable changes to this project are documented here. The format follows
   `cached` and `http_cached`.
 - `--no-cache` CLI flag; `network_loads` in JavaScript reports.
 - Repeat-visit scenario in the benchmark; load average recorded in results.
-- JavaScript (`feathr-js`): QuickJS sandbox with a browser-like DOM, events,
+- JavaScript (`headless-chicken-js`): QuickJS sandbox with a browser-like DOM, events,
   virtual-time timers, `fetch`/XHR, external and inserted scripts, limits.
-- Screenshots (`feathr-render`): native viewport and full-page PNG rendering
-  via Blitz; `feathr screenshot`, `POST /v1/screenshot`, demo UI tab.
+- Screenshots (`headless-chicken-render`): native viewport and full-page PNG rendering
+  via Blitz; `headless-chicken screenshot`, `POST /v1/screenshot`, demo UI tab.
 - Benchmarks for JavaScript-rendered pages and screenshots.
 
 ### Changed
-- `feathr-dom` tokenizes HTML with its own byte-oriented tokenizer: whole-input
+- Renamed the project from Feathr to Headless Chicken. The binary and crates are
+  now `headless-chicken` and `headless-chicken-*`, environment variables start
+  with `HEADLESS_CHICKEN_`, the screenshot header is
+  `x-headless-chicken-screenshot` and the default user agent is
+  `HeadlessChicken/<version>`.
+- `headless-chicken-dom` tokenizes HTML with its own byte-oriented tokenizer: whole-input
   look-ahead and `memchr` scans over text, attribute values and comments
   instead of a character-at-a-time state machine. html5ever's tree builder
   still builds the tree. Differential tests check the trees match html5ever's
   on hand-picked edge cases and thousands of generated malformed documents.
   Parsing a 46 KB page takes 48% fewer instructions; a batch of 500 static
   pages takes 31% fewer.
-- `feathr-dom` now uses Feathr's own DOM instead of `scraper`/`ego-tree`:
+- `headless-chicken-dom` now uses Headless Chicken's own DOM instead of `scraper`/`ego-tree`:
   nodes in one flat array linked by `u32` indexes, parser text and
   attribute values in one shared buffer, script-written values owned. No
   per-text-node allocation or atomic reference counting; 500-page batches
@@ -73,10 +78,10 @@ All notable changes to this project are documented here. The format follows
   broke CI.
 
 ### Initial
-- `feathr-dom`: HTML5 parsing, CSS selector queries, links, visible text, tree walk.
-- `feathr-signature`: structural, content and similarity page signatures; bounded plan cache.
-- `feathr-net`: fetcher with scheme, redirect, timeout and body-size limits.
-- `feathr`: `Browser` with concurrent page loading and serializable reports.
-- `feathr-server`: JSON API (`/v1/open`, `/v1/batch`, `/v1/plans`).
-- `feathr-cli`: `feathr open`, `feathr batch`, `feathr serve`.
+- `headless-chicken-dom`: HTML5 parsing, CSS selector queries, links, visible text, tree walk.
+- `headless-chicken-signature`: structural, content and similarity page signatures; bounded plan cache.
+- `headless-chicken-net`: fetcher with scheme, redirect, timeout and body-size limits.
+- `headless-chicken`: `Browser` with concurrent page loading and serializable reports.
+- `headless-chicken-server`: JSON API (`/v1/open`, `/v1/batch`, `/v1/plans`).
+- `headless-chicken-cli`: `headless-chicken open`, `headless-chicken batch`, `headless-chicken serve`.
 - Demo frontend and a benchmark suite against Lightpanda and headless Chromium.
