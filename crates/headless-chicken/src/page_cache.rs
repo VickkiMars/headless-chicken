@@ -53,7 +53,7 @@ pub(crate) fn key(
     hasher.update(&[u8::from(
         wait.wait_until == headless_chicken_js::WaitUntil::Load,
     )]);
-    hasher.update(&wait.wait_ms.map_or(u64::MAX, |ms| ms).to_le_bytes());
+    hasher.update(&wait.wait_ms.unwrap_or(u64::MAX).to_le_bytes());
     if let Some(css) = &wait.wait_for {
         hasher.update(css.as_bytes());
     }
