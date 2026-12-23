@@ -9,8 +9,6 @@
     <link rel="stylesheet" href="/src/landing.css" />
   </head>
   <body>
-    <canvas id="stage" role="img" aria-label="The head of a rooster with a bright red comb and an orange eye"></canvas>
-
     <div class="hello" id="hello">
       <h1>Say hello to the headless <span class="swap"><del>browser</del> <ins>chicken.</ins></span></h1>
       <div class="actions">
@@ -32,6 +30,8 @@
     </button>
 
     <main>
+      <div class="story">
+      <div class="stage"><canvas id="stage" role="img" aria-label="The head of a rooster with a bright red comb and an orange eye"></canvas></div>
       <section id="top" class="hero">
         <div class="sky">
           <div class="clouds"></div>
@@ -83,6 +83,8 @@
           <div class="dots" id="dots" aria-hidden="true"><i></i><i></i><i></i></div>
         </div>
       </section>
+
+      </div>
 
       <section id="live" class="live">
         <div class="clouds"></div>

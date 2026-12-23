@@ -1,9 +1,15 @@
 @import "./base.css";
 
-/* The rooster is one fixed canvas; section backgrounds slide underneath it. */
-#stage { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 1; pointer-events: none; }
+/* The rooster is one canvas that sticks to the screen for the first three
+   sections; their backgrounds slide underneath it. */
+.story { position: relative; }
+.stage { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+#stage { position: sticky; top: 0; display: block; width: 100%; height: 100vh; }
+/* What moves on scroll gets its own layer, so it is moved and not redrawn. */
+.hello, .wheel, .wheel li { will-change: transform, opacity; }
+.split, .step { will-change: opacity; }
 .hello {
-  position: fixed; inset: 0; z-index: 2; display: grid; place-content: center; justify-items: center; gap: 18px;
+  position: fixed; inset: 0 0 auto; height: 100vh; z-index: 2; display: grid; place-content: center; justify-items: center; gap: 18px;
   color: #fff; text-align: center; pointer-events: none; padding: 0 20px;
 }
 .hello h1 { font: 400 clamp(40px, 5.4vw, 76px)/1.02 var(--serif); letter-spacing: -.015em; }
