@@ -47,6 +47,7 @@ use http_body_util::channel::Channel;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::sync::Semaphore;
+use tower_http::services::ServeDir;
 
 pub use limit::ServerOptions;
 use limit::{ClientAddr, Limiter};
@@ -145,6 +146,7 @@ pub fn router(browser: Browser) -> Router {
 /// Builds the API router with server settings. Rate limits tell clients
 /// apart by address, so serve it with connection info, as [`serve`] does.
 pub fn router_with(browser: Browser, options: ServerOptions) -> Router {
+    let web_dir = options.web_dir.clone();
     let limiter = Arc::new(Limiter::new(options));
     let state = AppState {
         browser,
@@ -152,7 +154,7 @@ pub fn router_with(browser: Browser, options: ServerOptions) -> Router {
         streams: Arc::new(Semaphore::new(MAX_STREAMS)),
         limiter: Arc::clone(&limiter),
     };
-    Router::new()
+    let api = Router::new()
         .route("/v1/open", post(open))
         .route("/v1/batch", post(batch))
         .route("/v1/plans", post(store_plan))
@@ -165,7 +167,14 @@ pub fn router_with(browser: Browser, options: ServerOptions) -> Router {
         .route("/v1/sessions/{id}", delete(end_session))
         .layer(axum::middleware::from_fn_with_state(limiter, limit::count))
         .route("/health", get(health))
-        .with_state(state)
+        .with_state(state);
+    match web_dir {
+        Some(dir) => api
+            .clone()
+            .nest("/api", api)
+            .fallback_service(ServeDir::new(dir)),
+        None => api,
+    }
 }
 
 /// Serves the API until the process is stopped.
@@ -860,6 +869,57 @@ mod tests {
         let many = json!({ "urls": vec!["nope"; 7] });
         let huge = send("/v1/batch", "10.0.0.3", many).await;
         assert_eq!(huge.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    }
+
+    #[tokio::test]
+    async fn the_named_header_tells_clients_apart() {
+        let options = ServerOptions {
+            rate_limit: Some(1),
+            trust_proxy: true,
+            client_ip_header: Some("x-client".parse().unwrap()),
+            ..Default::default()
+        };
+        let app = router_with(Browser::new(BrowserConfig::default()).unwrap(), options);
+        let send = async |ip: &str| {
+            let request = Request::post("/v1/open")
+                .header("content-type", "application/json")
+                .header("x-client", ip)
+                .header("x-forwarded-for", "9.9.9.9")
+                .body(Body::from(r#"{"url":"nope"}"#))
+                .unwrap();
+            app.clone().oneshot(request).await.unwrap().status()
+        };
+        assert_eq!(send("10.0.0.1").await, StatusCode::BAD_REQUEST);
+        assert_eq!(send("10.0.0.2").await, StatusCode::BAD_REQUEST);
+        assert_eq!(send("10.0.0.1").await, StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    #[tokio::test]
+    async fn web_dir_is_served_next_to_the_api() {
+        let options = ServerOptions {
+            // Any directory with a known file will do.
+            web_dir: Some(concat!(env!("CARGO_MANIFEST_DIR"), "/src").into()),
+            ..Default::default()
+        };
+        let app = router_with(Browser::new(BrowserConfig::default()).unwrap(), options);
+        for (path, status) in [
+            ("/lib.rs", StatusCode::OK),
+            ("/health", StatusCode::OK),
+            ("/api/health", StatusCode::OK),
+            ("/missing", StatusCode::NOT_FOUND),
+            ("/../Cargo.toml", StatusCode::NOT_FOUND),
+            ("/%2e%2e/Cargo.toml", StatusCode::NOT_FOUND),
+        ] {
+            let request = Request::get(path).body(Body::empty()).unwrap();
+            let response = app.clone().oneshot(request).await.unwrap();
+            assert_eq!(response.status(), status, "{path}");
+        }
+        let request = Request::post("/api/v1/open")
+            .header("content-type", "application/json")
+            .body(Body::from(r#"{"url":"nope"}"#))
+            .unwrap();
+        let response = app.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test(flavor = "multi_thread")]

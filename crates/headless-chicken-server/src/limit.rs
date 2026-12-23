@@ -3,11 +3,12 @@
 
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use axum::extract::{ConnectInfo, Request, State};
-use axum::http::{Extensions, HeaderMap, HeaderValue, StatusCode};
+use axum::http::{Extensions, HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 
@@ -19,7 +20,7 @@ const MAX_CLIENTS: usize = 10_000;
 pub(crate) const STREAMS_PER_CLIENT: usize = 2;
 
 /// Settings of the HTTP server.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct ServerOptions {
     /// Requests each client address may make per minute; `None` for no
     /// limit. A batch counts once per URL and a live view as five.
@@ -31,6 +32,12 @@ pub struct ServerOptions {
     /// for servers reachable solely through a proxy that sets it, as clients
     /// can write anything there themselves.
     pub trust_proxy: bool,
+    /// Take the client address from this header, which the proxy in front
+    /// sets itself. Goes before `trust_proxy`, with the same caveat.
+    pub client_ip_header: Option<HeaderName>,
+    /// Also serve the files in this directory as a website, with the API
+    /// under `/api` as the demo expects.
+    pub web_dir: Option<PathBuf>,
 }
 
 struct Client {
@@ -46,6 +53,7 @@ pub(crate) struct Limiter {
     per_minute: Option<f64>,
     live_per_day: Option<Duration>,
     trust_proxy: bool,
+    client_ip_header: Option<HeaderName>,
     clients: Mutex<HashMap<IpAddr, Client>>,
 }
 
@@ -86,6 +94,7 @@ impl Limiter {
             per_minute: options.rate_limit.map(|n| f64::from(n.max(1))),
             live_per_day: options.live_per_day.map(|s| Duration::from_secs(s.into())),
             trust_proxy: options.trust_proxy,
+            client_ip_header: options.client_ip_header,
             clients: Mutex::default(),
         }
     }
@@ -209,15 +218,17 @@ impl Limiter {
     }
 
     fn client(&self, headers: &HeaderMap, extensions: &Extensions) -> ClientAddr {
+        let named = || {
+            let value = headers.get(self.client_ip_header.as_ref()?)?;
+            value.to_str().ok()?.trim().parse().ok()
+        };
         let forwarded = || {
             let last = headers.get_all("x-forwarded-for").iter().next_back()?;
             last.to_str().ok()?.rsplit(',').next()?.trim().parse().ok()
         };
         let peer = || Some(extensions.get::<ConnectInfo<SocketAddr>>()?.0.ip());
-        let ip = self
-            .trust_proxy
-            .then(forwarded)
-            .flatten()
+        let ip = named()
+            .or_else(|| self.trust_proxy.then(forwarded).flatten())
             .or_else(peer)
             .unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED));
         ClientAddr(match ip.to_canonical() {

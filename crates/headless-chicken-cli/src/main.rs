@@ -157,6 +157,13 @@ enum Command {
         /// the server is reachable solely through a proxy that sets it.
         #[arg(long)]
         trust_proxy: bool,
+        /// Tell clients apart by this header, for hosts that set one
+        /// themselves (e.g. X-Pxxl-Client-IP). Same caveat as --trust-proxy.
+        #[arg(long, value_name = "NAME")]
+        client_ip_header: Option<String>,
+        /// Also serve the website in this directory, with the API under /api.
+        #[arg(long, value_name = "DIR")]
+        web_dir: Option<std::path::PathBuf>,
     },
 }
 
@@ -485,7 +492,12 @@ fn main() -> Result<()> {
             rate_limit,
             live_per_day,
             trust_proxy,
+            client_ip_header,
+            web_dir,
         } => {
+            let client_ip_header = client_ip_header
+                .map(|name| name.parse().context("--client-ip-header"))
+                .transpose()?;
             let rt = tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
                 .build()?;
@@ -496,6 +508,8 @@ fn main() -> Result<()> {
                     rate_limit,
                     live_per_day,
                     trust_proxy,
+                    client_ip_header,
+                    web_dir,
                 },
             ))
             .with_context(|| format!("serving on {addr}"))?;
