@@ -56,7 +56,11 @@
   color: #fff; font: 400 clamp(26px, 3.3vw, 46px)/1.1 var(--serif); text-shadow: 0 1px 24px rgb(20 50 110 / .35);
 }
 .split span:first-child { text-align: right; }
-.chevron { position: fixed; z-index: 2; left: 50%; bottom: 26px; width: 16px; height: 16px; margin-left: -8px; border: solid rgb(255 255 255 / .75); border-width: 0 2px 2px 0; rotate: 45deg; animation: nudge 1.8s ease-in-out infinite; }
+.scroll-cue {
+  position: fixed; z-index: 2; left: 0; right: 0; bottom: 28px; display: grid; justify-items: center; gap: 8px;
+  color: rgb(255 255 255 / .8); font-size: 15px; font-weight: 600; pointer-events: none;
+}
+.scroll-cue i { width: 14px; height: 14px; border: solid; border-width: 0 2px 2px 0; rotate: 45deg; animation: nudge 1.8s ease-in-out infinite; }
 @keyframes nudge { 50% { translate: 0 7px; } }
 
 .pin { position: sticky; top: 0; height: 100vh; overflow: hidden; }
@@ -163,6 +167,7 @@ footer .pxxl { display: flex; align-items: center; gap: 9px; width: fit-content;
 footer .pxxl:hover { background: #3a2c26; }
 
 @media (max-width: 760px) {
+  .scroll-cue { bottom: 84px; } /* clear of the sound button */
   .split { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; row-gap: 46vh; text-align: center; font-size: 32px; }
   .split span:first-child { text-align: center; align-self: end; }
   .split span:last-child { align-self: start; }
@@ -183,6 +188,6 @@ footer .pxxl:hover { background: #3a2c26; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  .clouds, .chevron, .hello del::after, .hello ins { animation: none; }
+  .clouds, .scroll-cue i, .hello del::after, .hello ins { animation: none; }
   .track i { transition: none; }
 }
