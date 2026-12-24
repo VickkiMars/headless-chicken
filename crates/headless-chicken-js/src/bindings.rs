@@ -200,6 +200,16 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, state: Shared) -> Result<()> {
     native!("console", s, move |level: String, text: String| {
         s.borrow_mut().console(&level, &text);
     });
+    // [width, height, pixel ratio, 1 for a phone].
+    native!("viewport", s, move || -> Vec<f64> {
+        let view = s.borrow().viewport;
+        vec![
+            view.width.into(),
+            view.height.into(),
+            view.pixel_ratio.into(),
+            view.mobile.into(),
+        ]
+    });
     native!("baseUrl", s, move || -> String {
         s.borrow()
             .doc
