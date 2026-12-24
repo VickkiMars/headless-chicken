@@ -69,6 +69,10 @@ pub trait ResourceLoader {
     fn next(&mut self, _timeout: Duration) -> Option<(u32, Result<PageResponse, String>)> {
         None
     }
+
+    /// Aborts any in-flight requests started by [`start`](Self::start) after
+    /// waiting for them timed out, so stale completions cannot arrive later.
+    fn cancel_pending(&mut self) {}
 }
 
 /// A `fetch` or `XMLHttpRequest` made by the page.
@@ -509,6 +513,7 @@ impl State {
                 None => {
                     self.in_flight = 0;
                     self.network_left = Duration::ZERO;
+                    self.loader.cancel_pending();
                     self.error("gave up waiting for the page's requests".into());
                 }
             }

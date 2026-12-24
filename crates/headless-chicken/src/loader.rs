@@ -216,6 +216,12 @@ impl ResourceLoader for NetLoader {
             .ok()??
             .ok()
     }
+
+    fn cancel_pending(&mut self) {
+        // Dropping the previous JoinSet aborts every in-flight task without
+        // leaving cancelled completions in the new set.
+        self.requests = JoinSet::new();
+    }
 }
 
 /// Loads screenshot subresources concurrently from the rendering thread.
