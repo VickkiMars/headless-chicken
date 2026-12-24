@@ -1185,3 +1185,27 @@ fn documents_and_messages_cannot_grow_without_limit() {
     assert!(doc.memory_used() <= headless_chicken_dom::MAX_DOM_BYTES);
     assert!(report.errors[0].len() < 2100, "{}", report.errors[0].len());
 }
+
+#[test]
+fn microtask_storm_stops_at_time_budget() {
+    let config = JsConfig {
+        time_budget: Duration::from_millis(50),
+        ..JsConfig::default()
+    };
+    let started = std::time::Instant::now();
+    let (_, report) = run_with(
+        r#"<script>
+            for (let i = 0; i < 50000; i++) {
+                Promise.resolve().then(() => { while (true) {} });
+            }
+        </script>"#,
+        Box::new(NoNetwork),
+        &config,
+    );
+    assert!(report.timed_out);
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "drain should stop immediately once expired, took {:?}",
+        started.elapsed()
+    );
+}

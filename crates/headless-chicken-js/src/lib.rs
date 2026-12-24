@@ -1304,6 +1304,9 @@ fn deliver(ctx: &rquickjs::Ctx<'_>, state: &Rc<RefCell<State>>) -> bool {
 fn drain(ctx: &rquickjs::Ctx<'_>, state: &Rc<RefCell<State>>) {
     let run = || {
         for _ in 0..100_000 {
+            if state.borrow().expired() {
+                return;
+            }
             match ctx.drain_jobs() {
                 Ok(()) => return,
                 Err(err) => state.borrow_mut().error(err.to_string()),
@@ -1311,6 +1314,9 @@ fn drain(ctx: &rquickjs::Ctx<'_>, state: &Rc<RefCell<State>>) {
         }
     };
     run();
+    if state.borrow().expired() {
+        return;
+    }
     let rejected = state.borrow().rejections.replace(false);
     if rejected {
         call_hook(ctx, state, "__headless_chicken_flushRejections", ());
