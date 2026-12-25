@@ -33,7 +33,8 @@ impl Cookie {
             return false;
         };
         let host = host.to_ascii_lowercase();
-        let domain_ok = if self.host_only {
+        let is_ip = !matches!(url.host(), Some(url::Host::Domain(_)));
+        let domain_ok = if self.host_only || is_ip {
             host == self.domain
         } else {
             domain_match(&host, &self.domain)
@@ -144,11 +145,16 @@ fn parse(url: &Url, header: &str) -> Option<Cookie> {
             "domain" => {
                 let domain = val.trim_start_matches('.').to_ascii_lowercase();
                 if !domain.is_empty() {
-                    if !domain.contains('.') || !domain_match(&host, &domain) {
+                    let is_ip = !matches!(url.host(), Some(url::Host::Domain(_)));
+                    if is_ip {
+                        if domain != host {
+                            return None;
+                        }
+                    } else if !domain.contains('.') || !domain_match(&host, &domain) {
                         return None;
                     }
                     cookie.domain = domain;
-                    cookie.host_only = false;
+                    cookie.host_only = is_ip;
                 }
             }
             "path" if val.starts_with('/') => cookie.path = val.to_owned(),
@@ -264,5 +270,28 @@ mod tests {
                 .unwrap()
                 .contains("big=")
         );
+    }
+
+    #[test]
+    fn ip_addresses_never_domain_match_suffixes() {
+        let jar = CookieJar::new();
+        jar.store(
+            &url("http://127.0.0.1/"),
+            "sid=secret; Domain=0.0.1; Path=/",
+        );
+        assert!(jar.is_empty());
+        assert_eq!(jar.header_for(&url("http://192.0.0.1/")), None);
+        assert_eq!(jar.header_for(&url("http://10.0.0.1/")), None);
+
+        // Exact IP match stays host-only.
+        jar.store(
+            &url("http://127.0.0.1/"),
+            "exact=1; Domain=127.0.0.1; Path=/",
+        );
+        assert_eq!(
+            jar.header_for(&url("http://127.0.0.1/")).as_deref(),
+            Some("exact=1")
+        );
+        assert_eq!(jar.header_for(&url("http://127.0.0.2/")), None);
     }
 }
