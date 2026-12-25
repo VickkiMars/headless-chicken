@@ -228,7 +228,10 @@ impl Limiter {
 
     fn client(&self, headers: &HeaderMap, extensions: &Extensions) -> ClientAddr {
         let named = || {
-            let value = headers.get(self.client_ip_header.as_ref()?)?;
+            let value = headers
+                .get_all(self.client_ip_header.as_ref()?)
+                .iter()
+                .next_back()?;
             value.to_str().ok()?.trim().parse().ok()
         };
         let forwarded = || {

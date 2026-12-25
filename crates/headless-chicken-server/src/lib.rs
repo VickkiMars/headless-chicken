@@ -984,6 +984,19 @@ mod tests {
         assert_eq!(send("10.0.0.1").await, StatusCode::BAD_REQUEST);
         assert_eq!(send("10.0.0.2").await, StatusCode::BAD_REQUEST);
         assert_eq!(send("10.0.0.1").await, StatusCode::TOO_MANY_REQUESTS);
+
+        // If a client spoofs an earlier header and the proxy appends the real
+        // one, the last value wins.
+        let spoofed = Request::post("/v1/open")
+            .header("content-type", "application/json")
+            .header("x-client", "10.0.0.99")
+            .header("x-client", "10.0.0.1")
+            .body(Body::from(r#"{"url":"nope"}"#))
+            .unwrap();
+        assert_eq!(
+            app.clone().oneshot(spoofed).await.unwrap().status(),
+            StatusCode::TOO_MANY_REQUESTS
+        );
     }
 
     #[tokio::test]
