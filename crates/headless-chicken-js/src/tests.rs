@@ -1185,3 +1185,60 @@ fn documents_and_messages_cannot_grow_without_limit() {
     assert!(doc.memory_used() <= headless_chicken_dom::MAX_DOM_BYTES);
     assert!(report.errors[0].len() < 2100, "{}", report.errors[0].len());
 }
+
+struct TimeoutThenOkLoader {
+    queued: Vec<(u32, String)>,
+    timed_out_once: bool,
+}
+
+impl ResourceLoader for TimeoutThenOkLoader {
+    fn load(&mut self, _: &Url) -> Result<(u16, String), String> {
+        Err("unused".into())
+    }
+    fn start(&mut self, id: u32, req: &PageRequest) -> bool {
+        self.queued.push((id, req.url.path().to_owned()));
+        true
+    }
+    fn next(&mut self, _: Duration) -> Option<(u32, Result<PageResponse, String>)> {
+        if !self.timed_out_once {
+            self.timed_out_once = true;
+            return None;
+        }
+        let (id, path) = self.queued.remove(0);
+        Some((
+            id,
+            Ok(PageResponse {
+                status: 200,
+                body: path,
+                content_type: None,
+            }),
+        ))
+    }
+    fn cancel_pending(&mut self) {
+        self.queued.clear();
+    }
+}
+
+#[test]
+fn timed_out_fetches_are_cancelled_before_next_step() {
+    let base = Url::parse("https://headless-chicken.test/").unwrap();
+    let html =
+        r#"<script>fetch("/stale").then(r => r.text()).then(t => { window.stale = t; });</script>"#;
+    let loader = TimeoutThenOkLoader {
+        queued: Vec::new(),
+        timed_out_once: false,
+    };
+    let mut page = JsPage::load(
+        Document::parse(html, Some(&base)),
+        Box::new(loader),
+        &JsConfig::default(),
+        &Wait::default(),
+    )
+    .unwrap();
+    let value = page.eval(r#"fetch("/fresh").then(r => r.text())"#).unwrap();
+    assert_eq!(value, serde_json::json!("/fresh"));
+    assert_eq!(
+        page.eval("window.stale ?? null").unwrap(),
+        serde_json::Value::Null
+    );
+}
