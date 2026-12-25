@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use headless_chicken_js::{Wait, WaitUntil};
 use headless_chicken_net::FetchError;
-use headless_chicken_render::RenderOptions;
+use headless_chicken_render::{RenderError, RenderOptions};
 use serde::{Deserialize, Serialize};
 
 use crate::Error;
@@ -81,6 +81,15 @@ impl Browser {
                 "interval_ms must be {MIN_INTERVAL_MS} to {MAX_INTERVAL_MS} and duration_ms at most {MAX_STREAM_MS}"
             )));
         }
+        let scale = options.render.scale.clamp(0.25, 4.0);
+        let vw = (options.render.width as f32 * scale).round() as u32;
+        let vh = (options.render.height as f32 * scale).round() as u32;
+        if vw == 0 || vh == 0 || vw > 16_384 || vh > options.render.max_height.min(16_384) {
+            return Err(Error::Render(RenderError::InvalidSize {
+                width: vw,
+                height: vh,
+            }));
+        }
         let started = Instant::now();
         let session = self.with_view(&options.render).session()?;
         let opened = session
@@ -155,7 +164,12 @@ fn check(result: StepResult) -> Result<StepResult, Error> {
                 url: result.url,
                 reason: message,
             },
+            "unsupported_scheme" => Error::Fetch(FetchError::UnsupportedScheme(message)),
             "private_address" => Error::Fetch(FetchError::PrivateAddress),
+            "timeout" => Error::Fetch(FetchError::Timeout),
+            "not_a_document" => Error::Fetch(FetchError::NotADocument(message)),
+            "fetch_failed" => Error::Fetch(FetchError::Http(message)),
+            "invalid_size" => Error::InvalidRequest(message),
             _ => Error::Session(message),
         }),
     }
@@ -204,12 +218,34 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn bad_settings_and_urls_are_refused() {
         let browser = Browser::new(BrowserConfig::default()).unwrap();
-        for (url, options) in [
-            ("http://127.0.0.1:1/", options(1, 1000)),
-            ("http://127.0.0.1:1/", options(500, MAX_STREAM_MS + 1)),
-            ("nope", options(500, 1000)),
+        for (url, options, expected) in [
+            ("http://127.0.0.1:1/", options(1, 1000), "invalid_request"),
+            (
+                "http://127.0.0.1:1/",
+                options(500, MAX_STREAM_MS + 1),
+                "invalid_request",
+            ),
+            ("nope", options(500, 1000), "invalid_url"),
+            (
+                "file:///etc/passwd",
+                options(500, 1000),
+                "unsupported_scheme",
+            ),
+            (
+                "http://127.0.0.1:1/",
+                StreamOptions {
+                    interval_ms: 500,
+                    duration_ms: 1000,
+                    render: RenderOptions {
+                        width: 0,
+                        ..Default::default()
+                    },
+                },
+                "invalid_size",
+            ),
         ] {
-            assert!(browser.stream(url, &options).await.is_err());
+            let err = browser.stream(url, &options).await.unwrap_err();
+            assert_eq!(err.code(), expected, "{url}: {err}");
         }
     }
 }
